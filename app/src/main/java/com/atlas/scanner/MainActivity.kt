@@ -534,7 +534,7 @@ class MainActivity : Activity() {
                     val tag = input.text.toString().trim()
                     if (tag.isNotEmpty()) {
                         val cur = prefs().getString("tags_" + item.dir.name, "") ?: ""
-                        prefs().putString("tags_" + item.dir.name,
+                        prefs().edit().putString("tags_" + item.dir.name,
                             if (cur.isEmpty()) tag else "$cur, $tag").apply()
                         toast("Tag add hoise: $tag"); showDoc(item)
                     }
