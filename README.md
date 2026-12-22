@@ -12,3 +12,4 @@ Features (open-source scanner feature set, nijer code-e):
 - QR / barcode scan (photo/gallery theke decode)
 - PDF Documents/ATLAS Scanner-e, JPG Pictures/ATLAS Scanner-e save
 - In-app update check (atlascourses.com/app-update/atlas-scanner.json)
+- PDF24-style toolbox UI: Images to PDF, Merge, Split, Compress, Rotate, OCR, Watermark, Sign, QR/Barcode, PDF to Images, Page Numbers, Rearrange, Delete Page

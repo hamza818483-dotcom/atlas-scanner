@@ -208,23 +208,45 @@ class MainActivity : Activity() {
         body.addView(scanCard)
 
 
-        // Tools card (open-source scanner feature set)
+        // PDF24-style toolbox grid
         val toolsCard = card()
-        toolsCard.addView(text("Tools", 16f, ink, true))
-        val toolsRow1 = LinearLayout(this)
-        toolsRow1.orientation = LinearLayout.HORIZONTAL
-        toolsRow1.setPadding(0, dp(10), 0, 0)
-        fun toolBtn(label: String, parent: LinearLayout, fn: () -> Unit) {
-            val b = pillButton(label, false)
-            b.textSize = 13f
-            b.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) }
-            b.setOnClickListener { fn() }
-            parent.addView(b)
+        toolsCard.addView(text("PDF Tools", 16f, ink, true))
+        val toolsHint = text("Merge, split, compress, OCR, sign — sob tool ek jaygay.", 12f, muted)
+        toolsHint.setPadding(0, dp(2), 0, dp(4))
+        toolsCard.addView(toolsHint)
+        fun toolRow(vararg tools: Pair<String, () -> Unit>) {
+            val rowL = LinearLayout(this)
+            rowL.orientation = LinearLayout.HORIZONTAL
+            rowL.setPadding(0, dp(8), 0, 0)
+            tools.forEach { (label, fn) ->
+                val b = pillButton(label, false)
+                b.textSize = 12f
+                b.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) }
+                b.setOnClickListener { fn() }
+                rowL.addView(b)
+            }
+            toolsCard.addView(rowL)
         }
-        toolBtn("Gallery to PDF", toolsRow1) { pickGalleryImages() }
-        toolBtn("Merge PDF", toolsRow1) { mergeDialog() }
-        toolBtn("QR / Barcode", toolsRow1) { pickQrImage() }
-        toolsCard.addView(toolsRow1)
+        toolRow(
+            "Images to PDF" to { pickGalleryImages() },
+            "Merge PDF" to { mergeDialog() },
+            "Split PDF" to { pickScan("Split PDF") { extractPageDialog(it) } }
+        )
+        toolRow(
+            "Compress PDF" to { pickScan("Compress PDF") { compressScan(it) } },
+            "Rotate PDF" to { pickScan("Rotate PDF") { rotatePages(it) } },
+            "OCR PDF" to { pickScan("OCR PDF") { runOcr(it) } }
+        )
+        toolRow(
+            "Watermark" to { pickScan("Watermark") { watermarkDialog(it) } },
+            "Sign PDF" to { pickScan("Sign PDF") { signatureDialog(it) } },
+            "QR / Barcode" to { pickQrImage() }
+        )
+        toolRow(
+            "PDF to Images" to { pickScan("PDF to Images") { pdfToImages(it) } },
+            "Page Numbers" to { pickScan("Page Numbers") { addPageNumbers(it) } },
+            "Rearrange" to { pickScan("Rearrange Pages") { rearrangeDialog(it) } }
+        )
         body.addView(toolsCard)
 
         // My scans header + search
@@ -537,7 +559,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMore(item: ScanItem) {
-        val options = arrayOf("Rename", "Share page JPGs", "Extract page (split)", "Compress PDF", "Rotate pages 90\u00B0", "Watermark", "Signature stamp", "Delete")
+        val options = arrayOf("Rename", "Share page JPGs", "Extract page (split)", "Compress PDF", "Rotate pages 90\u00B0", "Watermark", "Signature stamp", "PDF to Images", "Page Numbers", "Delete Page", "Rearrange Pages", "Delete")
         AlertDialog.Builder(this)
             .setTitle(item.name)
             .setItems(options) { _, which ->
@@ -549,7 +571,11 @@ class MainActivity : Activity() {
                     4 -> rotatePages(item)
                     5 -> watermarkDialog(item)
                     6 -> signatureDialog(item)
-                    7 -> confirmDelete(item)
+                    7 -> pdfToImages(item)
+                    8 -> addPageNumbers(item)
+                    9 -> deletePageDialog(item)
+                    10 -> rearrangeDialog(item)
+                    11 -> confirmDelete(item)
                 }
             }
             .show()
@@ -968,6 +994,134 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { toast("Link khola jay nai") }
             }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+
+    private fun pickScan(title: String, fn: (ScanItem) -> Unit) {
+        val items = loadScans()
+        if (items.isEmpty()) { toast("Age ekta scan koro"); return }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(items.map { it.name }.toTypedArray()) { _, which -> fn(items[which]) }
+            .show()
+    }
+
+    private fun pdfToImages(item: ScanItem) {
+        Thread {
+            try {
+                var n = 0
+                for (i in 1..item.pages) {
+                    val f = File(item.dir, "page_$i.jpg")
+                    if (f.exists()) {
+                        saveToMediaStore(f, "${item.name}_page_$i.jpg", "image/jpeg", "Pictures/ATLAS Scanner")
+                        n++
+                    }
+                }
+                runOnUiThread { toast("$n page JPG gallery-te save hoise (Pictures/ATLAS Scanner)") }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Fail: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun addPageNumbers(item: ScanItem) {
+        Thread {
+            try {
+                for (i in 1..item.pages) {
+                    val f = File(item.dir, "page_$i.jpg")
+                    if (!f.exists()) continue
+                    val src = BitmapFactory.decodeFile(f.absolutePath) ?: continue
+                    val bmp = src.copy(Bitmap.Config.ARGB_8888, true)
+                    src.recycle()
+                    val canvas = Canvas(bmp)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#0F172A")
+                        textSize = bmp.width / 28f
+                        typeface = Typeface.DEFAULT_BOLD
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val label = "$i / ${item.pages}"
+                    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(200, 255, 255, 255)
+                    }
+                    val tw = paint.measureText(label)
+                    canvas.drawRoundRect(
+                        bmp.width / 2f - tw / 2 - 24, bmp.height - paint.textSize - 44,
+                        bmp.width / 2f + tw / 2 + 24, bmp.height - 16f,
+                        24f, 24f, bgPaint
+                    )
+                    canvas.drawText(label, bmp.width / 2f, bmp.height - 28f, paint)
+                    FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    bmp.recycle()
+                }
+                rebuildPdf(item)
+                runOnUiThread { refreshList(); toast("Page number bosano hoise") }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Fail: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun deletePageDialog(item: ScanItem) {
+        if (item.pages <= 1) { toast("Ek page-er scan, page delete hobe na"); return }
+        AlertDialog.Builder(this)
+            .setTitle("Kon page delete korba?")
+            .setItems((1..item.pages).map { "Page $it" }.toTypedArray()) { _, which ->
+                deletePage(item, which + 1)
+            }
+            .show()
+    }
+
+    private fun rewritePages(item: ScanItem, order: List<Int>) {
+        val tmp = File(item.dir, "tmp").apply { mkdirs() }
+        order.forEachIndexed { idx, page ->
+            File(item.dir, "page_$page.jpg").copyTo(File(tmp, "page_${idx + 1}.jpg"), overwrite = true)
+        }
+        for (i in 1..item.pages) File(item.dir, "page_$i.jpg").delete()
+        order.indices.forEach { idx ->
+            File(tmp, "page_${idx + 1}.jpg").copyTo(File(item.dir, "page_${idx + 1}.jpg"), overwrite = true)
+        }
+        tmp.deleteRecursively()
+        val metaFile = File(item.dir, "meta.json")
+        val meta = if (metaFile.exists()) JSONObject(metaFile.readText()) else JSONObject()
+        meta.put("pages", order.size)
+        metaFile.writeText(meta.toString())
+        buildPdfFromPages(item.dir, order.size, File(item.dir, "doc.pdf"))
+        saveToMediaStore(File(item.dir, "doc.pdf"), "${item.name}.pdf", "application/pdf", "Documents/ATLAS Scanner")
+    }
+
+    private fun deletePage(item: ScanItem, page: Int) {
+        Thread {
+            try {
+                val order = (1..item.pages).filter { it != page }
+                rewritePages(item, order)
+                runOnUiThread { refreshList(); toast("Page $page delete hoise") }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Fail: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun rearrangeDialog(item: ScanItem) {
+        if (item.pages < 2) { toast("Rearrange-er jonno 2+ page lagbe"); return }
+        AlertDialog.Builder(this)
+            .setTitle("Rearrange Pages")
+            .setItems((1..item.pages).map { "Page $it upore nao" }.toTypedArray()) { _, which ->
+                val page = which + 1
+                if (page == 1) { toast("Page 1 already sobar upore"); return@setItems }
+                Thread {
+                    try {
+                        val order = (1..item.pages).toMutableList()
+                        order.remove(page)
+                        order.add(page - 2, page)
+                        rewritePages(item, order)
+                        runOnUiThread { refreshList(); toast("Page $page upore neya hoise") }
+                    } catch (e: Exception) {
+                        runOnUiThread { toast("Fail: ${e.message}") }
+                    }
+                }.start()
+            }
             .show()
     }
 
