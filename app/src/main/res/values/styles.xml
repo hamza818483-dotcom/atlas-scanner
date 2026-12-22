@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AtlasScanner" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#0B6B4F</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
+    <style name="Theme.AtlasScanner" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#10CD95</item>
+        <item name="android:statusBarColor">#2C2C2E</item>
+        <item name="android:navigationBarColor">#2C2C2E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#2C2C2E</item>
     </style>
 </resources>

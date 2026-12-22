@@ -58,7 +58,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.tom_roush.pdfbox.exceptions.InvalidPasswordException
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
@@ -97,6 +97,11 @@ class MainActivity : Activity() {
     private var imageQueue = mutableListOf<Uri>()
     private var compressUri: Uri? = null
     private var retakeTarget: Pair<ScanItem, Int>? = null
+    private var pendingAppendDir: File? = null
+    private var docGridView = true
+    private var compQuality = 70
+    private var fillSigBitmap: Bitmap? = null
+    private var fillPageSel = -1
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun prefs() = getSharedPreferences("atlas_scanner", Context.MODE_PRIVATE)
@@ -126,7 +131,7 @@ class MainActivity : Activity() {
     }
     private fun bg(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable {
         val g = GradientDrawable(); g.setColor(color); g.cornerRadius = dp(radiusDp).toFloat()
-        if (strokeColor != null) g.setStroke(1, strokeColor)
+        if (strokeColor != null) g.setStroke(dp(1), strokeColor)
         return g
     }
     private fun col(vararg views: View): LinearLayout {
@@ -207,20 +212,20 @@ class MainActivity : Activity() {
         }
         return nav
     }
-    private fun darkRoot(active: String, body: View, fab: Boolean = true): FrameLayout {
+    private fun darkRoot(active: String, body: View, fab: Boolean = true, nav: Boolean = true): FrameLayout {
         val frame = FrameLayout(this); frame.setBackgroundColor(darkBg)
         val root = col(); root.setBackgroundColor(darkBg)
         val scroll = ScrollView(this); scroll.addView(body)
         scroll.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        root.addView(scroll); root.addView(bottomNav(active))
+        root.addView(scroll); if (nav) root.addView(bottomNav(active))
         frame.addView(root, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         if (fab) {
             val f = Button(this); f.text = "◎"; f.textSize = 28f; f.isAllCaps = false
             f.setTextColor(Color.WHITE); f.background = bg(teal, 999)
-            val flp = FrameLayout.LayoutParams(dp(60), dp(60))
+            val flp = FrameLayout.LayoutParams(dp(56), dp(56))
             flp.gravity = Gravity.BOTTOM or Gravity.END
-            flp.rightMargin = dp(18); flp.bottomMargin = dp(92)
+            flp.rightMargin = dp(16); flp.bottomMargin = dp(72)
             f.setOnClickListener { scanModeSheet() }
             frame.addView(f, flp)
         }
@@ -230,7 +235,7 @@ class MainActivity : Activity() {
     // ---------- HOME (video dark home hubhu) ----------
     private fun showHome() {
         screen = "home"
-        val body = col(); body.setPadding(dp(16), dp(14), dp(16), dp(24))
+        val body = col(); body.setPadding(dp(16), dp(14), dp(16), dp(110))
         // search + cloud
         val search = EditText(this); search.hint = "Search"; search.textSize = 15f
         search.setTextColor(Color.WHITE); search.setHintTextColor(greyTxt); search.setSingleLine(true)
@@ -273,34 +278,34 @@ class MainActivity : Activity() {
         // Recents
         val head = row()
         head.setPadding(0, dp(20), 0, dp(8))
-        val rec = text("Recents", 20f, Color.WHITE, true)
+        val rec = text("Recents", 17f, Color.WHITE, true)
         rec.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        val viewAll = text("View All >", 13f, greyTxt)
+        val viewAll = text("View All >", 12f, greyTxt)
         viewAll.setOnClickListener { showFiles() }
         head.addView(rec); head.addView(viewAll)
         body.addView(head)
 
-        val items = loadScans()
+        val items = loadScans(applySearch = true)
         if (items.isEmpty()) {
             val e = text("No scans yet. Nicher camera button diye prothom scan koro.", 14f, greyTxt)
             e.setPadding(0, dp(16), 0, dp(16)); body.addView(e)
         }
-        items.take(20).forEach { item -> body.addView(recentRow(item)) }
+        items.forEachIndexed { idx, item -> body.addView(recentRow(item, idx == 0)) }
         setContentView(darkRoot("Home", body))
     }
 
-    private fun recentRow(item: ScanItem): LinearLayout {
+    private fun recentRow(item: ScanItem, expanded: Boolean = false): LinearLayout {
         val wrap = col()
         val r = row(); r.setPadding(0, dp(10), 0, dp(10))
-        val t = thumb(File(item.dir, "page_1.jpg"), 52, 62)
-        t.layoutParams = lp(dp(52), dp(62)).apply { rightMargin = dp(14) }
+        val t = thumb(File(item.dir, "page_1.jpg"), 46, 54)
+        t.layoutParams = lp(dp(46), dp(54)).apply { rightMargin = dp(14) }
         r.addView(t)
         val c = col(); c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        val title = text(item.name, 15f, Color.WHITE, true)
+        val title = text(item.name + "  ✎", 16f, Color.WHITE, true)
         title.maxLines = 1; title.ellipsize = android.text.TextUtils.TruncateAt.END
         c.addView(title)
         val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
-        c.addView(text("${fmt.format(Date(item.created))}   ▤ ${item.pages}", 12f, greyTxt))
+        c.addView(text("${fmt.format(Date(item.created))}  |  ▭ ${item.pages}", 12f, greyTxt))
         r.addView(c)
         val box = text("☐", 20f, greyTxt); box.setPadding(dp(8), 0, 0, 0)
         box.setOnClickListener { showMore(item) }
@@ -308,15 +313,16 @@ class MainActivity : Activity() {
         r.setOnClickListener { showDoc(item) }
         r.setOnLongClickListener { showMore(item); true }
         wrap.addView(r)
+        if (!expanded) return wrap
         val actions = row()
-        actions.setPadding(dp(66), 0, 0, dp(8))
+        actions.setPadding(0, dp(2), 0, dp(8))
         fun act(label: String, fn: () -> Unit): Button {
             val b = pill(label, false, dark = true); b.textSize = 12f
             b.layoutParams = lp(0, dp(36), 1f).apply { rightMargin = dp(8) }
             b.setOnClickListener { fn() }; return b
         }
         actions.addView(act("Share") { shareSheet(item) })
-        actions.addView(act("+ To Word") { ocrToWord(item) })
+        actions.addView(act("✦ To Word") { ocrToWord(item) })
         actions.addView(act("View") { showDoc(item) })
         wrap.addView(actions)
         val div = View(this); div.setBackgroundColor(Color.parseColor("#48484A"))
@@ -336,7 +342,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(10))
         })
         if (items.isEmpty()) body.addView(text("No files yet.", 14f, greyTxt))
-        items.forEach { body.addView(recentRow(it)) }
+        items.forEachIndexed { idx, item -> body.addView(recentRow(item, idx == 0)) }
         setContentView(darkRoot("Files", body))
     }
 
@@ -382,8 +388,8 @@ class MainActivity : Activity() {
         screen = "tools"
         val root = col(); root.setBackgroundColor(Color.WHITE)
         val scroll = ScrollView(this)
-        val body = col(); body.setPadding(dp(8), dp(18), dp(8), dp(16))
-        val title = text("ATLAS PDF", 28f, maroon, true)
+        val body = col(); body.setPadding(dp(4), dp(18), dp(4), dp(16))
+        val title = text("ATLAS PDF", 24f, maroon, true)
         title.setPadding(dp(12), 0, 0, dp(16))
         body.addView(title)
         val blue = Color.parseColor("#4A93EF")
@@ -396,55 +402,59 @@ class MainActivity : Activity() {
             Tool("Merge", "Drag & drop PDFs to merge", "+", "#E8EAF6", blue) { showMerge() },
             Tool("Split", "Split PDF pages", "⑂", "#EBE7F5", maroon) {
                 pickScanOrImport("Split") { pageSelect(it, "split") } },
-            Tool("Crop", "Crop PDF pages", "⌐", "#F8F6E1", maroon) {
+            Tool("Crop", "Crop PDF pages", "⌐", "#FEF2E2", maroon) {
                 pickScanOrImport("Crop") { cropScreen(it, 1) } },
             Tool("Fill & Sign", "Fill out forms and sign", "✎", "#E7F1FB", blue) {
                 pickScanOrImport("Fill & Sign") { fillSign(it) } },
             Tool("Extract", "Extract selected pages", "▦", "#E9F5E9", maroon) {
                 pickScanOrImport("Extract") { pageSelect(it, "extract") } },
-            Tool("HTML to", "Convert HTML to PDF", "PDF", "#FCECED", maroon) { htmlScreen() },
+            Tool("HTML to PDF", "Convert HTML to PDF", "PDF", "#FCECED", maroon) { htmlScreen() },
             Tool("Unlock PDF", "Remove password", "⚿", "#FEF1DE", maroon) { unlockFlow() },
             Tool("Page Manager", "Manage PDF pages", "▦", "#E8E6F4", maroon) {
                 pickScanOrImport("Page Manager") { pageManager(it) } },
             Tool("Recent Files", "View recent PDFs", "◷", "#E6F2FE", blue) { showFiles() },
-            Tool("Image to PDF", "Photo theke PDF banao", "▦", "#E7F1FB", blue) { pickGalleryImages() },
-            Tool("PDF to Image", "Gallery-te JPG save", "▤", "#E9F5E9", maroon) {
+            Tool("Image to PDF", "Convert photos to PDF", "▦", "#E7F1FB", blue) { pickGalleryImages() },
+            Tool("PDF to Image", "Save pages as JPG", "▤", "#E9F5E9", maroon) {
                 pickScanOrImport("PDF to Image") { pdfToImages(it) } },
-            Tool("Lock PDF", "Password diye lock koro", "⚿", "#F5E4EA", maroon) { lockFlow() },
-            Tool("Watermark", "Color, opacity, position, preview", "W", "#EBE7F5", maroon) {
+            Tool("Lock PDF", "Lock with password", "⚿", "#F5E4EA", maroon) { lockFlow() },
+            Tool("Watermark", "Add watermark text", "W", "#EBE7F5", maroon) {
                 pickScanOrImport("Watermark") { watermarkScreen(it) } },
-            Tool("OCR", "Text ber kore copy/share", "T", "#E8F6E9", maroon) {
+            Tool("OCR", "Extract text from PDF", "T", "#E8F6E9", maroon) {
                 pickScanOrImport("OCR") { runOcr(it) } },
-            Tool("Rotate", "Page ghorao", "⟳", "#F8F6E1", maroon) {
+            Tool("Rotate", "Rotate PDF pages", "⟳", "#F8F6E1", maroon) {
                 pickScanOrImport("Rotate") { rotatePages(it) } },
-            Tool("Page Numbers", "Page number bosao", "#", "#E6F2FE", blue) {
+            Tool("Page Numbers", "Add page numbers", "#", "#E6F2FE", blue) {
                 pickScanOrImport("Page Numbers") { addPageNumbers(it) } },
-            Tool("QR / Barcode", "Scan kore result nao", "▦", "#FCECED", maroon) { pickQrImage() },
-            Tool("Scan", "Document scan koro", "⌖", "#E8F6E9", maroon) { scanModeSheet() }
+            Tool("QR / Barcode", "Scan QR or barcode", "▦", "#FCECED", maroon) { pickQrImage() },
+            Tool("Scan", "Scan documents", "⌖", "#E8F6E9", maroon) { scanModeSheet() }
         )
         tools.chunked(3).forEach { chunk ->
+            if (chunk.first().title == "Image to PDF") {
+                body.addView(text("More tools", 16f, Color.BLACK, true).apply {
+                    setPadding(dp(10), dp(10), 0, dp(10)) })
+            }
             val r = row(); r.gravity = Gravity.TOP
             chunk.forEach { tool ->
                 val card = col(); card.gravity = Gravity.CENTER_HORIZONTAL
-                card.background = bg(Color.WHITE, 16, border)
-                card.setPadding(dp(6), dp(10), dp(6), dp(8))
-                card.layoutParams = lp(0, dp(112), 1f).apply {
-                    leftMargin = dp(4); rightMargin = dp(4); bottomMargin = dp(8)
+                card.background = bg(Color.WHITE, 10, border)
+                card.setPadding(dp(4), dp(10), dp(4), dp(8))
+                card.layoutParams = lp(0, dp(124), 1f).apply {
+                    leftMargin = dp(3); rightMargin = dp(3); bottomMargin = dp(6)
                 }
                 val tile = FrameLayout(this)
-                tile.background = bg(Color.parseColor(tool.tile), 12)
-                tile.layoutParams = lp(dp(40), dp(40))
+                tile.background = bg(Color.parseColor(tool.tile), 8)
+                tile.layoutParams = lp(dp(36), dp(36))
                 val g = text(tool.glyph, if (tool.glyph.length > 1) 13f else 22f, tool.glyphColor, true)
                 g.gravity = Gravity.CENTER
                 tile.addView(g, FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 card.addView(tile)
-                val t = text(tool.title, 16f, Color.BLACK, true)
+                val t = text(tool.title, 14.5f, Color.BLACK, true)
                 t.gravity = Gravity.CENTER; t.maxLines = 1
                 t.ellipsize = android.text.TextUtils.TruncateAt.END
                 t.setPadding(0, dp(8), 0, dp(2))
                 card.addView(t)
-                val s = text(tool.sub, 12f, muted)
+                val s = text(tool.sub, 11f, muted)
                 s.gravity = Gravity.CENTER; s.maxLines = 2
                 card.addView(s)
                 card.setOnClickListener { tool.fn() }
@@ -452,7 +462,7 @@ class MainActivity : Activity() {
             }
             repeat(3 - chunk.size) {
                 val spacer = View(this)
-                spacer.layoutParams = lp(0, dp(112), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) }
+                spacer.layoutParams = lp(0, dp(124), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) }
                 r.addView(spacer)
             }
             body.addView(r)
@@ -511,18 +521,36 @@ class MainActivity : Activity() {
         val back = text("←", 24f, Color.WHITE, true)
         back.setOnClickListener { showHome() }
         top.addView(back)
-        val title = text(item.name, 16f, Color.WHITE, true)
+        val title = text(item.name + "  ✎", 16f, Color.WHITE, true)
         title.maxLines = 1; title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) }
         title.setOnClickListener { rename(item) { showDoc(loadItem(item.dir) ?: item) } }
         top.addView(title)
         val tags = pill("Tags +", false, dark = true); tags.textSize = 12f
-        tags.setOnClickListener { toast("Tags: ${item.pages} page · ${item.sizeKb} KB") }
+        tags.setOnClickListener {
+            val input = EditText(this); input.hint = "Tag name"
+            AlertDialog.Builder(this).setTitle("Tags +").setView(input)
+                .setPositiveButton("Add") { _, _ ->
+                    val tag = input.text.toString().trim()
+                    if (tag.isNotEmpty()) {
+                        val cur = prefs().getString("tags_" + item.dir.name, "") ?: ""
+                        prefs().putString("tags_" + item.dir.name,
+                            if (cur.isEmpty()) tag else "$cur, $tag").apply()
+                        toast("Tag add hoise: $tag"); showDoc(item)
+                    }
+                }.setNegativeButton("Cancel", null).show()
+        }
         top.addView(tags)
+        val viewToggle = text(if (docGridView) " ☰" else " ▦", 22f, Color.WHITE, true)
+        viewToggle.setOnClickListener { docGridView = !docGridView; showDoc(item) }
+        top.addView(viewToggle)
         val more = text(" ⋮", 24f, Color.WHITE, true)
         more.setOnClickListener { showMore(item) }
         top.addView(more)
         body.addView(top)
+        val tagStr = prefs().getString("tags_" + item.dir.name, "") ?: ""
+        if (tagStr.isNotEmpty()) body.addView(text(tagStr, 12f, teal).apply {
+            setPadding(dp(36), dp(6), 0, 0) })
 
         // page grid 2 col + Add Pages
         val cells = mutableListOf<View>()
@@ -533,7 +561,7 @@ class MainActivity : Activity() {
             val n = text(String.format("%02d", i), 13f, greyTxt)
             n.gravity = Gravity.CENTER; n.setPadding(0, dp(6), 0, dp(10))
             c.addView(n)
-            c.setOnClickListener { editPage(item, i) }
+            c.setOnClickListener { showReader(item, i) }
             cells.add(c)
         }
         val addCell = col(); addCell.gravity = Gravity.CENTER
@@ -542,12 +570,12 @@ class MainActivity : Activity() {
         val addIcon = text("◎+", 34f, greyTxt, true); addIcon.gravity = Gravity.CENTER
         val addLabel = text("Add Pages", 14f, greyTxt); addLabel.gravity = Gravity.CENTER
         addCell.addView(addIcon); addCell.addView(addLabel)
-        addCell.setOnClickListener { scanModeSheet() }
+        addCell.setOnClickListener { pendingAppendDir = item.dir; scanModeSheet() }
         val addWrap = col(); addWrap.gravity = Gravity.CENTER_HORIZONTAL
         addWrap.addView(addCell)
         addWrap.addView(text("", 13f, greyTxt).apply { setPadding(0, dp(6), 0, dp(10)) })
         cells.add(addWrap)
-        cells.chunked(2).forEach { chunk ->
+        cells.chunked(if (docGridView) 2 else 1).forEach { chunk ->
             val r = row(); r.gravity = Gravity.TOP; r.setPadding(0, dp(14), 0, 0)
             chunk.forEach { cell ->
                 cell.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -584,13 +612,70 @@ class MainActivity : Activity() {
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
-        bar.addView(act("+", "Add") { scanModeSheet() })
-        bar.addView(act("✎", "Edit") { if (item.pages > 0) editPage(item, 1) })
+        bar.addView(act("+", "Add") { pendingAppendDir = item.dir; scanModeSheet() })
+        bar.addView(act("◧", "Edit") { if (item.pages > 0) editPage(item, 1) })
         bar.addView(act("⇪", "Share") { shareSheet(item) })
         bar.addView(act("W", "To Word") { ocrToWord(item) })
         bar.addView(act("✎", "Sign") { fillSign(item) })
         body.addView(bar)
-        setContentView(darkRoot("Files", body, fab = false))
+        setContentView(darkRoot("Files", body, fab = false, nav = false))
+    }
+
+    private fun showReader(item: ScanItem, page: Int) {
+        screen = "reader"
+        val body = col(); body.setPadding(dp(12), dp(10), dp(12), dp(16))
+        val top = row()
+        val back = text("←", 24f, Color.WHITE, true)
+        back.setOnClickListener { showDoc(loadItem(item.dir) ?: item) }
+        top.addView(back)
+        val title = text(item.name + "  ✎", 16f, Color.WHITE, true)
+        title.maxLines = 1; title.ellipsize = android.text.TextUtils.TruncateAt.END
+        title.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) }
+        title.setOnClickListener { rename(item) { showReader(loadItem(item.dir) ?: item, page) } }
+        top.addView(title)
+        val badge = pill("$page/${item.pages}", false, dark = true); badge.textSize = 12f
+        top.addView(badge)
+        body.addView(top)
+        val preview = ImageView(this); preview.scaleType = ImageView.ScaleType.FIT_CENTER
+        preview.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(520)).apply { topMargin = dp(12) }
+        preview.setBackgroundColor(Color.BLACK)
+        decodeSampled(File(item.dir, "page_$page.jpg"), 1400)?.let { preview.setImageBitmap(it) }
+        preview.setOnClickListener { editPage(item, page) }
+        body.addView(preview)
+        val pager = row(); pager.gravity = Gravity.CENTER; pager.setPadding(0, dp(10), 0, dp(6))
+        val prev = pill("◀ Prev", false, dark = true); prev.textSize = 13f
+        prev.setOnClickListener { if (page > 1) showReader(item, page - 1) }
+        val next = pill("Next ▶", false, dark = true); next.textSize = 13f
+        next.layoutParams = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { leftMargin = dp(10) }
+        next.setOnClickListener { if (page < item.pages) showReader(item, page + 1) }
+        val addP = pill("+ Add", false, dark = true); addP.textSize = 13f
+        addP.layoutParams = lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { leftMargin = dp(10) }
+        addP.setOnClickListener { pendingAppendDir = item.dir; scanModeSheet() }
+        pager.addView(prev); pager.addView(next); pager.addView(addP)
+        body.addView(pager)
+        val ai = pill("✦ Ask AI — Translate / Summarize / Extract keywords", false, dark = true)
+        ai.textSize = 13f
+        ai.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
+        ai.setOnClickListener { runOcr(item) }
+        body.addView(ai)
+        val bar = row(); bar.setPadding(0, dp(14), 0, 0)
+        fun act(glyph: String, label: String, fn: () -> Unit): LinearLayout {
+            val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
+            c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val g = text(glyph, 20f, Color.WHITE, true); g.gravity = Gravity.CENTER
+            val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER
+            c.addView(g); c.addView(l); c.setOnClickListener { fn() }
+            return c
+        }
+        bar.addView(act("+", "Add") { pendingAppendDir = item.dir; scanModeSheet() })
+        bar.addView(act("◧", "Edit") { editPage(item, page) })
+        bar.addView(act("⇪", "Share") { shareSheet(item) })
+        bar.addView(act("W", "To Word") { ocrToWord(item) })
+        bar.addView(act("✎", "Sign") { fillSign(item) })
+        body.addView(bar)
+        setContentView(darkRoot("Files", body, fab = false, nav = false))
     }
 
     private fun loadItem(dir: File): ScanItem? = loadScans().firstOrNull { it.dir == dir }
@@ -611,15 +696,16 @@ class MainActivity : Activity() {
         val title = text(item.name, 15f, Color.WHITE, true)
         title.maxLines = 1; title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) }
+        title.setOnClickListener { rename(item) { editPage(loadItem(item.dir) ?: item, page) } }
         top.addView(title)
         val add = text("Add", 15f, teal, true)
-        add.setOnClickListener { scanModeSheet() }
+        add.setOnClickListener { pendingAppendDir = item.dir; scanModeSheet() }
         top.addView(add)
         body.addView(top)
 
         val preview = ImageView(this)
         preview.scaleType = ImageView.ScaleType.FIT_CENTER
-        preview.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(430)).apply {
+        preview.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)).apply {
             topMargin = dp(12)
         }
         preview.setBackgroundColor(Color.BLACK)
@@ -644,11 +730,12 @@ class MainActivity : Activity() {
         val cmp = pill("⧉ Compare", false, dark = true); cmp.textSize = 13f
         cmp.layoutParams = lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { leftMargin = dp(10) }
         cmp.setOnClickListener { compare = !compare; renderPreview() }
+        cmp.visibility = View.GONE
         pager.addView(cmp)
         body.addView(pager)
 
         // filter strip
-        val filters = listOf("Original", "Lighten", "Enhance", "✦ Magic", "No Shadow", "B&W", "Grayscale", "Eco")
+        val filters = listOf("Original", "Lighten", "Enhance", "✦ Magic Pro", "No Watermark", "No Shadow", "No Handwriting", "B&W", "Eco")
         val strip = HorizontalScrollView(this); strip.isHorizontalScrollBarEnabled = false
         val stripRow = row()
         val filterViews = mutableListOf<Pair<String, LinearLayout>>()
@@ -656,7 +743,10 @@ class MainActivity : Activity() {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.setPadding(dp(4), dp(4), dp(4), dp(4))
             c.layoutParams = lp(dp(76), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
-            val t = thumb(if (origFile.exists()) origFile else pageFile, 68, 84)
+            val t = ImageView(this); t.scaleType = ImageView.ScaleType.CENTER_CROP
+            t.layoutParams = lp(dp(68), dp(84))
+            decodeSampled(if (origFile.exists()) origFile else pageFile, 220)?.let { sb ->
+                t.setImageBitmap(if (name == "Original") sb else applyFilter(sb, name)) }
             c.addView(t)
             val l = text(name, 12f, Color.WHITE)
             l.gravity = Gravity.CENTER; l.maxLines = 1
@@ -665,6 +755,7 @@ class MainActivity : Activity() {
             c.addView(l)
             c.setOnClickListener {
                 filter = name; compare = false
+                cmp.visibility = if (name == "Original") View.GONE else View.VISIBLE
                 filterViews.forEach { (n, v) ->
                     v.background = if (n == name) bg(darkCard, 8, teal) else bg(darkPanel, 8)
                     (v.getChildAt(1) as TextView).setTextColor(if (n == name) teal else Color.WHITE)
@@ -685,14 +776,13 @@ class MainActivity : Activity() {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT)
             val g = text(glyph, 20f, Color.WHITE, true); g.gravity = Gravity.CENTER
-            val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER; l.maxLines = 1
+            val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER; l.maxLines = 2
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
         toolRow.addView(tool("◎", "Retake") {
             retakeTarget = item to page
-            val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
-            try { startActivityForResult(intent, REQ_RETAKE) } catch (_: Exception) { toast("Gallery khola jay nai") }
+            startScan("Scan", 1)
         })
         toolRow.addView(tool("⟲", "Left") { rotateSinglePage(item, page) { editPage(loadItem(item.dir) ?: item, page) } })
         toolRow.addView(tool("⌐", "Crop") { cropScreen(item, page) })
@@ -707,27 +797,78 @@ class MainActivity : Activity() {
         check.setTextColor(Color.WHITE); check.background = bg(teal, 14)
         check.layoutParams = lp(dp(76), dp(56)).apply { leftMargin = dp(8) }
         check.setOnClickListener {
-            if (filter == "Original") { showDoc(loadItem(item.dir) ?: item); return@setOnClickListener }
-            toast("Filter bosachhe...")
-            Thread {
-                try {
-                    val src = BitmapFactory.decodeFile(
-                        (if (origFile.exists()) origFile else pageFile).absolutePath)
-                        ?: throw IllegalStateException("Page pora jay nai")
-                    val out = applyFilter(src, filter)
-                    FileOutputStream(pageFile).use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                    rebuildPdf(item)
-                    runOnUiThread { toast("$filter filter bosano hoise"); showDoc(loadItem(item.dir) ?: item) }
-                } catch (e: Exception) {
-                    runOnUiThread { toast("Fail: ${e.message}") }
-                }
-            }.start()
+            if (filter == "Original") {
+                if (page < item.pages) editPage(loadItem(item.dir) ?: item, page + 1)
+                else showDoc(loadItem(item.dir) ?: item)
+                return@setOnClickListener
+            }
+            val opts = arrayOf("Ei page-e bosao, porer page-e jao", "Sob page-e bosao (batch)")
+            AlertDialog.Builder(this).setTitle("$filter filter")
+                .setItems(opts) { _, which ->
+                    val all = which == 1
+                    toast("Filter bosachhe...")
+                    Thread {
+                        try {
+                            val pages = if (all) (1..item.pages) else page..page
+                            for (p in pages) {
+                                val pf = File(item.dir, "page_$p.jpg")
+                                val of = File(item.dir, "page_${p}_orig.jpg")
+                                if (!of.exists() && pf.exists()) pf.copyTo(of)
+                                val src = BitmapFactory.decodeFile(
+                                    (if (of.exists()) of else pf).absolutePath) ?: continue
+                                val out = applyFilter(src, filter)
+                                FileOutputStream(pf).use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                                src.recycle(); out.recycle()
+                            }
+                            rebuildPdf(item)
+                            runOnUiThread {
+                                toast("$filter filter bosano hoise")
+                                val fresh = loadItem(item.dir) ?: item
+                                if (!all && page < item.pages) editPage(fresh, page + 1) else showDoc(fresh)
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread { toast("Fail: ${e.message}") }
+                        }
+                    }.start()
+                }.show()
         }
         barRow.addView(check)
         body.addView(barRow)
-        setContentView(darkRoot("Files", body, fab = false))
+        setContentView(darkRoot("Files", body, fab = false, nav = false))
     }
 
+
+    private fun contentBounds(src: Bitmap): IntArray {
+        // Auto crop: non-white content bounding box (sampled), percent margins
+        val step = max(1, src.width / 200)
+        var minX = src.width; var minY = src.height; var maxX = 0; var maxY = 0
+        var y = 0
+        while (y < src.height) {
+            var x = 0
+            while (x < src.width) {
+                val px = src.getPixel(x, y)
+                val lum = (Color.red(px) + Color.green(px) + Color.blue(px)) / 3
+                if (lum < 200) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+                x += step
+            }
+            y += step
+        }
+        if (maxX <= minX || maxY <= minY) return intArrayOf(0, 0, 0, 0)
+        val padX = src.width / 50; val padY = src.height / 50
+        minX = max(0, minX - padX); minY = max(0, minY - padY)
+        maxX = min(src.width, maxX + padX); maxY = min(src.height, maxY + padY)
+        return intArrayOf(
+            (minX * 100 / src.width).coerceIn(0, 45),
+            (minY * 100 / src.height).coerceIn(0, 45),
+            ((src.width - maxX) * 100 / src.width).coerceIn(0, 45),
+            ((src.height - maxY) * 100 / src.height).coerceIn(0, 45)
+        )
+    }
     private fun applyFilter(src: Bitmap, name: String): Bitmap {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -737,11 +878,32 @@ class MainActivity : Activity() {
             "Lighten" -> cm.set(floatArrayOf(
                 1.15f, 0f, 0f, 0f, 28f, 0f, 1.15f, 0f, 0f, 28f,
                 0f, 0f, 1.15f, 0f, 28f, 0f, 0f, 0f, 1f, 0f))
-            "Enhance", "✦ Magic" -> {
+            "Enhance" -> {
                 cm.setSaturation(0.15f)
                 val c = ColorMatrix(floatArrayOf(
                     1.45f, 0f, 0f, 0f, -58f, 0f, 1.45f, 0f, 0f, -58f,
                     0f, 0f, 1.45f, 0f, -58f, 0f, 0f, 0f, 1f, 0f))
+                cm.postConcat(c)
+            }
+            "✦ Magic Pro" -> {
+                cm.setSaturation(0.35f)
+                val c = ColorMatrix(floatArrayOf(
+                    1.65f, 0f, 0f, 0f, -82f, 0f, 1.65f, 0f, 0f, -82f,
+                    0f, 0f, 1.65f, 0f, -82f, 0f, 0f, 0f, 1f, 0f))
+                cm.postConcat(c)
+            }
+            "No Watermark" -> {
+                cm.setSaturation(0.45f)
+                val c = ColorMatrix(floatArrayOf(
+                    1.35f, 0f, 0f, 0f, -18f, 0f, 1.35f, 0f, 0f, -18f,
+                    0f, 0f, 1.35f, 0f, -18f, 0f, 0f, 0f, 1f, 0f))
+                cm.postConcat(c)
+            }
+            "No Handwriting" -> {
+                cm.setSaturation(0.2f)
+                val c = ColorMatrix(floatArrayOf(
+                    1.9f, 0f, 0f, 0f, -105f, 0f, 1.9f, 0f, 0f, -105f,
+                    0f, 0f, 1.9f, 0f, -105f, 0f, 0f, 0f, 1f, 0f))
                 cm.postConcat(c)
             }
             "No Shadow" -> cm.set(floatArrayOf(
@@ -754,7 +916,7 @@ class MainActivity : Activity() {
                     0f, 0f, 1.7f, 0f, -90f, 0f, 0f, 0f, 1f, 0f))
                 cm.postConcat(c)
             }
-            "Grayscale", "Eco" -> cm.setSaturation(0f)
+            "Eco" -> { cm.setSaturation(0f); val c = ColorMatrix(floatArrayOf(1.2f,0f,0f,0f,20f, 0f,1.2f,0f,0f,20f, 0f,0f,1.2f,0f,20f, 0f,0f,0f,1f,0f)); cm.postConcat(c) }
             else -> {}
         }
         paint.colorFilter = ColorMatrixColorFilter(cm)
@@ -851,7 +1013,7 @@ class MainActivity : Activity() {
         mergeBtn.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
         mergeBtn.isEnabled = mergeQueue.size >= 2
         mergeBtn.setOnClickListener {
-            val chosen = mergeQueue.toList(); mergeQueue.clear()
+            val chosen = mergeQueue.toList()
             mergeScans(chosen)
         }
         body.addView(mergeBtn)
@@ -876,6 +1038,7 @@ class MainActivity : Activity() {
                 saveToMediaStore(pdfFile, "$name.pdf", "application/pdf", "Documents/ATLAS Scanner")
                 writeMeta(dir, name, n)
                 runOnUiThread {
+                    mergeQueue.clear()
                     toast("Merge save hoise ($n page)")
                     loadItem(dir)?.let { showDoc(it) } ?: showHome()
                 }
@@ -1047,8 +1210,13 @@ class MainActivity : Activity() {
         toast("Watermark bosachhe...")
         Thread {
             try {
+                val dir = newScanDir()
                 for (i in 1..item.pages) {
-                    val f = File(item.dir, "page_$i.jpg")
+                    val srcF = File(item.dir, "page_$i.jpg")
+                    if (srcF.exists()) srcF.copyTo(File(dir, "page_$i.jpg"), overwrite = true)
+                }
+                for (i in 1..item.pages) {
+                    val f = File(dir, "page_$i.jpg")
                     if (!f.exists()) continue
                     val src = BitmapFactory.decodeFile(f.absolutePath) ?: continue
                     val bmp = src.copy(Bitmap.Config.ARGB_8888, true); src.recycle()
@@ -1056,8 +1224,11 @@ class MainActivity : Activity() {
                     FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                     bmp.recycle()
                 }
-                rebuildPdf(item)
-                runOnUiThread { toast("Watermark bosano hoise"); showDoc(loadItem(item.dir) ?: item) }
+                val copyItem = ScanItem(dir, item.name + " (Watermark)", item.pages, System.currentTimeMillis(), 0)
+                rebuildPdf(copyItem)
+                writeMeta(dir, copyItem.name, item.pages)
+                runOnUiThread { toast("Watermark copy save hoise, original thik ache")
+                    loadItem(dir)?.let { showDoc(it) } ?: showDoc(item) }
             } catch (e: Exception) {
                 runOnUiThread { toast("Watermark fail: ${e.message}") }
             }
@@ -1219,10 +1390,18 @@ class MainActivity : Activity() {
             try {
                 val f = File(item.dir, "page_$page.jpg")
                 val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: throw IllegalStateException("Page nai")
-                val matrix = Matrix().apply { postRotate(90f) }
+                val matrix = Matrix().apply { postRotate(-90f) }
                 val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
                 FileOutputStream(f).use { rotated.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                File(item.dir, "page_${page}_orig.jpg").delete()
+                val of = File(item.dir, "page_${page}_orig.jpg")
+                if (of.exists()) {
+                    val ob = BitmapFactory.decodeFile(of.absolutePath)
+                    if (ob != null) {
+                        val orot = Bitmap.createBitmap(ob, 0, 0, ob.width, ob.height, matrix, true)
+                        FileOutputStream(of).use { orot.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                        ob.recycle(); orot.recycle()
+                    }
+                }
                 bmp.recycle(); rotated.recycle()
                 rebuildPdf(item)
                 runOnUiThread { toast("Page $page rotate hoise"); done() }
@@ -1235,7 +1414,7 @@ class MainActivity : Activity() {
     // ---------- Crop ----------
     private fun cropScreen(item: ScanItem, page: Int) {
         screen = "crop"
-        var left = 0; var topP = 0; var right = 0; var bottom = 0
+        var left = 0; var topP = 0; var right = 0; var bottom = 0; var angle = 0
         val body = col(); body.setPadding(dp(16), dp(14), dp(16), dp(20))
         val top = row()
         val back = text("←", 24f, Color.WHITE, true)
@@ -1255,6 +1434,7 @@ class MainActivity : Activity() {
             preview.setImageBitmap(Bitmap.createBitmap(src, x, y, min(w, src.width - x), min(h, src.height - y)))
         }
         render()
+        val cropSeekBars = mutableListOf<SeekBar>()
         fun slider(label: String, set: (Int) -> Unit) {
             val l = text("$label 0%", 14f, Color.WHITE, true)
             l.setPadding(0, dp(12), 0, dp(2)); body.addView(l)
@@ -1266,12 +1446,40 @@ class MainActivity : Activity() {
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
+            cropSeekBars.add(seek)
             body.addView(seek)
         }
+        val autoBtn = pill("Auto Crop (content detect)", true); autoBtn.textSize = 13f
+        autoBtn.layoutParams = matchWrap().apply { topMargin = dp(14) }
+        autoBtn.setOnClickListener {
+            if (src != null) {
+                val bounds = contentBounds(src)
+                left = bounds[0]; topP = bounds[1]; right = bounds[2]; bottom = bounds[3]
+                if (cropSeekBars.size == 4) {
+                    cropSeekBars[0].progress = left; cropSeekBars[1].progress = topP
+                    cropSeekBars[2].progress = right; cropSeekBars[3].progress = bottom
+                }
+                toast("Auto crop: L$left% T$topP% R$right% B$bottom%")
+                render()
+            }
+        }
+        body.addView(autoBtn)
         slider("Left") { left = it }
         slider("Top") { topP = it }
         slider("Right") { right = it }
         slider("Bottom") { bottom = it }
+        val angleLabel = text("Shoja koro (straighten) 0°", 14f, Color.WHITE, true)
+        angleLabel.setPadding(0, dp(12), 0, dp(2)); body.addView(angleLabel)
+        val angleSeek = SeekBar(this); angleSeek.max = 20; angleSeek.progress = 10
+        angleSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                angle = p - 10; angleLabel.text = "Shoja koro (straighten) $angle°"
+                preview.rotation = angle.toFloat()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        body.addView(angleSeek)
         val applyRow = row(); applyRow.setPadding(0, dp(16), 0, 0)
         val applyOne = pill("Ei Page-e Crop", true); applyOne.textSize = 13f
         applyOne.layoutParams = lp(0, dp(52), 1f).apply { rightMargin = dp(8) }
@@ -1283,13 +1491,21 @@ class MainActivity : Activity() {
                     val pages = if (all) (1..item.pages) else page..page
                     for (p in pages) {
                         val f = File(item.dir, "page_$p.jpg")
-                        val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: continue
+                        val of = File(item.dir, "page_${p}_orig.jpg")
+                        val bmp = BitmapFactory.decodeFile((if (of.exists()) of else f).absolutePath) ?: continue
                         val x = bmp.width * left / 100; val y = bmp.height * topP / 100
                         val w = max(10, bmp.width * (100 - left - right) / 100)
                         val h = max(10, bmp.height * (100 - topP - bottom) / 100)
-                        val cropped = Bitmap.createBitmap(bmp, x, y, min(w, bmp.width - x), min(h, bmp.height - y))
+                        var cropped = Bitmap.createBitmap(bmp, x, y, min(w, bmp.width - x), min(h, bmp.height - y))
+                        if (angle != 0) {
+                            val m = Matrix().apply { postRotate(angle.toFloat()) }
+                            val rot = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, m, true)
+                            val white = Bitmap.createBitmap(rot.width, rot.height, Bitmap.Config.ARGB_8888)
+                            val wc = Canvas(white); wc.drawColor(Color.WHITE); wc.drawBitmap(rot, 0f, 0f, null)
+                            cropped = white
+                        }
                         FileOutputStream(f).use { cropped.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                        File(item.dir, "page_${p}_orig.jpg").delete()
+                        FileOutputStream(of).use { cropped.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                         bmp.recycle(); cropped.recycle()
                     }
                     rebuildPdf(item)
@@ -1315,16 +1531,24 @@ class MainActivity : Activity() {
             strokeWidth = 6f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
         init { setBackgroundColor(Color.WHITE) }
-        fun clear() { path.reset(); hasDrawn = false; invalidate() }
+        fun clear() { path.reset(); hasDrawn = false; fillSigBitmap = null; invalidate() }
         override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
             when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN -> { path.moveTo(event.x, event.y); hasDrawn = true }
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    path.moveTo(event.x, event.y); hasDrawn = true
+                }
                 android.view.MotionEvent.ACTION_MOVE -> path.lineTo(event.x, event.y)
                 else -> return super.onTouchEvent(event)
             }
             invalidate(); return true
         }
-        override fun onDraw(canvas: Canvas) { super.onDraw(canvas); canvas.drawPath(path, paint) }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            fillSigBitmap?.let { canvas.drawBitmap(it, null,
+                android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat()), null) }
+            canvas.drawPath(path, paint)
+        }
         fun toBitmap(): Bitmap {
             val bmp = Bitmap.createBitmap(max(1, width), max(1, height), Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp); c.drawColor(Color.TRANSPARENT); c.drawPath(path, paint)
@@ -1333,7 +1557,7 @@ class MainActivity : Activity() {
     }
     private fun fillSign(item: ScanItem) {
         screen = "fillsign"
-        var page = item.pages
+        var page = if (fillPageSel in 1..item.pages) fillPageSel else item.pages
         var position = prefs().getString("fill_pos", "Bottom-Right") ?: "Bottom-Right"
         val body = col(); body.setPadding(dp(16), dp(14), dp(16), dp(20))
         val top = row()
@@ -1352,6 +1576,7 @@ class MainActivity : Activity() {
         body.addView(text("Signature (angul diye ako)", 14f, Color.WHITE, true)
             .apply { setPadding(0, dp(16), 0, dp(8)) })
         val pad = SignaturePad(this)
+        if (fillSigBitmap != null) pad.hasDrawn = true
         pad.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(200))
         body.addView(pad)
         val clear = pill("Clear Signature", false, dark = true); clear.textSize = 13f
@@ -1376,7 +1601,12 @@ class MainActivity : Activity() {
         listOf("Bottom-Right", "Bottom-Left", "Top-Right").forEach { pos ->
             val b = pill(pos, pos == position, dark = true); b.textSize = 12f
             b.layoutParams = lp(0, dp(44), 1f).apply { rightMargin = dp(8) }
-            b.setOnClickListener { position = pos; prefs().edit().putString("fill_pos", pos).apply(); fillSignKeep(item, fillInput.text.toString()) }
+            b.setOnClickListener {
+                position = pos; fillPageSel = page
+                if (pad.hasDrawn) fillSigBitmap = pad.toBitmap()
+                prefs().edit().putString("fill_pos", pos).apply()
+                fillSignKeep(item, fillInput.text.toString())
+            }
             posRow.addView(b)
         }
         body.addView(posRow)
@@ -1386,6 +1616,7 @@ class MainActivity : Activity() {
             val txt = fillInput.text.toString().trim()
             if (txt.isEmpty() && !pad.hasDrawn) { toast("Text dao ba signature ako"); return@setOnClickListener }
             val sig = if (pad.hasDrawn) pad.toBitmap() else null
+            prefs().edit().remove("fill_tmp").apply(); fillSigBitmap = null; fillPageSel = -1
             Thread {
                 try {
                     val f = File(item.dir, "page_$page.jpg")
@@ -1487,12 +1718,26 @@ class MainActivity : Activity() {
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
         val widthPx = 794 // A4 @96dpi
+        var htmlDone = false
+        android.os.Handler(mainLooper).postDelayed({
+            if (!htmlDone) { htmlDone = true; web.stopLoading(); web.destroy()
+                toast("HTML PDF timeout — URL check koro") }
+        }, 45000)
         web.layoutParams = lp(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
         web.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?,
+                                         error: android.webkit.WebResourceError?) {
+                if (request?.isForMainFrame == true && !htmlDone) {
+                    htmlDone = true; view?.destroy()
+                    toast("HTML load fail — URL/net check koro")
+                }
+            }
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (htmlDone) return
+                htmlDone = true
                 view?.postDelayed({
                     try {
-                        val contentH = max(1123, (view.contentHeight * view.scale).toInt())
+                        val contentH = min(16000, max(1123, (view.contentHeight * view.scale).toInt()))
                         view.measure(
                             View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                             View.MeasureSpec.makeMeasureSpec(contentH, View.MeasureSpec.EXACTLY))
@@ -1523,6 +1768,7 @@ class MainActivity : Activity() {
                                 saveToMediaStore(pdfFile, "$name.pdf", "application/pdf", "Documents/ATLAS Scanner")
                                 writeMeta(dir, name, n)
                                 runOnUiThread {
+                                    web.destroy()
                                     toast("Save hoise: $name ($n page)")
                                     loadItem(dir)?.let { showDoc(it) } ?: showHome()
                                 }
@@ -1548,7 +1794,7 @@ class MainActivity : Activity() {
     }
     private fun compressImageScreen(uri: Uri) {
         screen = "compressimg"
-        var quality = 70; var maxDim = 1920
+        var quality = compQuality; var maxDim = 1920
         val body = col(); body.setPadding(dp(16), dp(14), dp(16), dp(20))
         val top = row()
         val back = text("←", 24f, Color.WHITE, true); back.setOnClickListener { showTools() }
@@ -1557,18 +1803,17 @@ class MainActivity : Activity() {
         val preview = ImageView(this); preview.scaleType = ImageView.ScaleType.FIT_CENTER
         preview.layoutParams = lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)).apply { topMargin = dp(14) }
         preview.setBackgroundColor(Color.BLACK)
-        try {
-            contentResolver.openInputStream(uri)?.use {
-                preview.setImageBitmap(BitmapFactory.decodeStream(it))
-            }
-        } catch (_: Exception) {}
+        Thread {
+            val bmp = decodeUriOriented(uri, 900)
+            runOnUiThread { if (bmp != null) preview.setImageBitmap(bmp) }
+        }.start()
         body.addView(preview)
         val qLabel = text("Quality $quality", 14f, Color.WHITE, true)
         qLabel.setPadding(0, dp(16), 0, dp(4)); body.addView(qLabel)
         val seek = SeekBar(this); seek.max = 95; seek.progress = quality
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                quality = max(10, p); qLabel.text = "Quality $quality"
+                quality = max(10, p); compQuality = quality; qLabel.text = "Quality $quality"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1791,21 +2036,28 @@ class MainActivity : Activity() {
     private fun importPdf(uri: Uri, fn: (ScanItem) -> Unit) {
         toast("PDF import hochhe...")
         Thread {
+            var importDir: File? = null
+            var importTmp: File? = null
             try {
-                val name = displayName(uri).removeSuffix(".pdf")
+                val name = displayName(uri).removeSuffix(".pdf").removeSuffix(".PDF")
                 val tmp = File(cacheDir, "import_${System.currentTimeMillis()}.pdf")
                 contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(tmp).use { input.copyTo(it) }
                 } ?: throw IllegalStateException("PDF pora jay nai")
-                val dir = newScanDir()
-                var pages = 0
+                val appendDir = pendingAppendDir; pendingAppendDir = null
+                val existing = if (appendDir != null) loadItem(appendDir) else null
+                val dir = appendDir ?: newScanDir()
+                importDir = if (existing == null) dir else null
+                importTmp = tmp
+                var pages = existing?.pages ?: 0
+                val startPages = pages
                 ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                     val renderer = PdfRenderer(pfd)
                     try {
                         for (i in 0 until renderer.pageCount) {
                             val page = renderer.openPage(i)
                             try {
-                                val scale = min(2000f / max(1, page.width), 2800f / max(1, page.height))
+                                val scale = min(3f, min(2000f / max(1, page.width), 2800f / max(1, page.height)))
                                 val w = max(1, (page.width * scale).toInt())
                                 val h = max(1, (page.height * scale).toInt())
                                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -1821,16 +2073,21 @@ class MainActivity : Activity() {
                     } finally { renderer.close() }
                 }
                 tmp.delete()
-                if (pages == 0) throw IllegalStateException("PDF-te page nai (locked PDF hole age Unlock koro)")
+                if (pages == startPages) throw IllegalStateException("PDF-te page nai")
                 val pdfFile = File(dir, "doc.pdf")
                 buildPdfFromPages(dir, pages, pdfFile)
-                saveToMediaStore(pdfFile, "$name.pdf", "application/pdf", "Documents/ATLAS Scanner")
-                writeMeta(dir, name, pages)
+                val outName = existing?.name ?: name
+                saveToMediaStore(pdfFile, "$outName.pdf", "application/pdf", "Documents/ATLAS Scanner")
+                writeMeta(dir, outName, pages)
                 runOnUiThread {
                     toast("Import hoise: $name ($pages page)")
                     loadItem(dir)?.let { fn(it) } ?: showHome()
                 }
+            } catch (e: SecurityException) {
+                importTmp?.delete(); importDir?.deleteRecursively()
+                runOnUiThread { toast("Locked PDF — age Unlock PDF tool diye unlock koro") }
             } catch (e: Exception) {
+                importTmp?.delete(); importDir?.deleteRecursively()
                 runOnUiThread { toast("Import fail: ${e.message}") }
             }
         }.start()
@@ -1861,27 +2118,46 @@ class MainActivity : Activity() {
         toast("Save hochhe...")
         Thread {
             try {
-                val dir = newScanDir()
-                val displayName = "$pendingPrefix " +
-                    SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
-                var pageCount = 0
+                val appendDir = pendingAppendDir; pendingAppendDir = null
+                val retake = retakeTarget; retakeTarget = null
+                if (retake != null && pages.isNotEmpty()) {
+                    val f = File(retake.first.dir, "page_${retake.second}.jpg")
+                    copyUri(pages[0].imageUri, f)
+                    File(retake.first.dir, "page_${retake.second}_orig.jpg").delete()
+                    rebuildPdf(retake.first)
+                    runOnUiThread { toast("Page retake hoise")
+                        editPage(loadItem(retake.first.dir) ?: retake.first, retake.second) }
+                    return@Thread
+                }
+                val existing = if (appendDir != null) loadItem(appendDir) else null
+                val dir = appendDir ?: newScanDir()
+                val startPage = existing?.pages ?: 0
+                val displayName = existing?.name ?: ("$pendingPrefix " +
+                    SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date()))
+                var pageCount = startPage
                 pages.forEachIndexed { i, page ->
-                    val out = File(dir, "page_${i + 1}.jpg")
+                    val out = File(dir, "page_${startPage + i + 1}.jpg")
                     copyUri(page.imageUri, out)
                     pageCount++
                     if (prefs().getBoolean("save_jpg", true)) {
-                        saveToMediaStore(out, "${dir.name}_page_${i + 1}.jpg",
+                        saveToMediaStore(out, "${dir.name}_page_${startPage + i + 1}.jpg",
                             "image/jpeg", "Pictures/ATLAS Scanner")
                     }
                 }
                 val pdfFile = File(dir, "doc.pdf")
                 if (pdf != null && pageCount == 0) copyUri(pdf.uri, pdfFile)
                 else buildPdfFromPages(dir, pageCount, pdfFile)
+                if (existing != null) {
+                    writeMeta(dir, displayName, pageCount)
+                    runOnUiThread { toast("Page add hoise ($pageCount page)")
+                        loadItem(dir)?.let { showDoc(it) } ?: showHome() }
+                    return@Thread
+                }
                 saveToMediaStore(pdfFile, "$displayName.pdf", "application/pdf", "Documents/ATLAS Scanner")
                 writeMeta(dir, displayName, pageCount)
                 runOnUiThread {
                     toast("Save hoise: $displayName ($pageCount page)")
-                    loadItem(dir)?.let { showDoc(it) } ?: showHome()
+                    loadItem(dir)?.let { if (it.pages > 0) editPage(it, 1) else showDoc(it) } ?: showHome()
                 }
             } catch (e: Exception) {
                 runOnUiThread { toast("Save fail: ${e.message}") }
@@ -1918,14 +2194,24 @@ class MainActivity : Activity() {
             val badge = text("${idx + 1}", 15f, Color.WHITE, true)
             badge.gravity = Gravity.CENTER; badge.background = bg(teal, 999)
             badge.layoutParams = lp(dp(34), dp(34)).apply { rightMargin = dp(10) }
+            badge.setOnClickListener {
+                val input = EditText(this); input.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                input.setText("${idx + 1}")
+                AlertDialog.Builder(this).setTitle("Serial set koro (1-${imageQueue.size})")
+                    .setView(input).setPositiveButton("Set") { _, _ ->
+                        val target = (input.text.toString().toIntOrNull() ?: (idx + 1))
+                            .coerceIn(1, imageQueue.size) - 1
+                        val moved = imageQueue.removeAt(idx); imageQueue.add(target, moved)
+                        imageSerialScreen()
+                    }.setNegativeButton("Cancel", null).show()
+            }
             r.addView(badge)
             val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.layoutParams = lp(dp(44), dp(56)).apply { rightMargin = dp(10) }
-            try {
-                contentResolver.openInputStream(uri)?.use {
-                    iv.setImageBitmap(BitmapFactory.decodeStream(it))
-                }
-            } catch (_: Exception) {}
+            Thread {
+                val bmp = decodeUriOriented(uri, 200)
+                runOnUiThread { if (bmp != null) iv.setImageBitmap(bmp) }
+            }.start()
             r.addView(iv)
             val lbl = text("Photo ${idx + 1}", 15f, Color.WHITE, true)
             lbl.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -1958,11 +2244,14 @@ class MainActivity : Activity() {
     }
     private fun galleryToPdf() {
         if (imageQueue.isEmpty()) { toast("Age photo select koro"); return }
-        val uris = imageQueue.toList(); imageQueue.clear()
+        val uris = imageQueue.toList()
         toast("PDF banachhe...")
         Thread {
             try {
-                val dir = newScanDir(); var n = 0; var skipped = 0
+                val appendDir = pendingAppendDir; pendingAppendDir = null
+                val existing = if (appendDir != null) loadItem(appendDir) else null
+                val dir = appendDir ?: newScanDir()
+                var n = existing?.pages ?: 0; var skipped = 0
                 uris.forEach { uri ->
                     val bmp = decodeUriOriented(uri, 3000)
                     if (bmp == null) { skipped++; return@forEach }
@@ -1975,10 +2264,12 @@ class MainActivity : Activity() {
                 if (n == 0) throw IllegalStateException("Photo pora jay nai")
                 val pdfFile = File(dir, "doc.pdf")
                 buildPdfFromPages(dir, n, pdfFile)
-                val name = "Gallery PDF " + SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
+                val name = existing?.name ?: ("Gallery PDF " +
+                    SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date()))
                 saveToMediaStore(pdfFile, "$name.pdf", "application/pdf", "Documents/ATLAS Scanner")
                 writeMeta(dir, name, n)
                 runOnUiThread {
+                    imageQueue.clear()
                     toast("Save hoise: $name ($n page)" + if (skipped > 0) " · $skipped photo bad" else "")
                     loadItem(dir)?.let { showDoc(it) } ?: showHome()
                 }
@@ -2056,9 +2347,10 @@ class MainActivity : Activity() {
     }
     private data class ScanItem(val dir: File, val name: String, val pages: Int,
                                 val created: Long, val sizeKb: Long)
-    private fun loadScans(): List<ScanItem> {
+    private fun loadScans(applySearch: Boolean = false): List<ScanItem> {
         val items = mutableListOf<ScanItem>()
-        scansDir().listFiles()?.filter { it.isDirectory }?.forEach { dir ->
+        scansDir().listFiles()?.filter { it.isDirectory &&
+            (File(it, "meta.json").exists() || File(it, "page_1.jpg").exists()) }?.forEach { dir ->
             try {
                 val metaFile = File(dir, "meta.json")
                 val meta = if (metaFile.exists()) JSONObject(metaFile.readText()) else JSONObject()
@@ -2069,7 +2361,7 @@ class MainActivity : Activity() {
             } catch (_: Exception) {}
         }
         return items
-            .filter { searchQuery.isEmpty() || it.name.lowercase(Locale.ROOT).contains(searchQuery) }
+            .filter { !applySearch || searchQuery.isEmpty() || it.name.lowercase(Locale.ROOT).contains(searchQuery) }
             .sortedByDescending { it.created }
     }
     private fun rewritePages(item: ScanItem, order: List<Int>) {
@@ -2222,18 +2514,32 @@ class MainActivity : Activity() {
         return FileProvider.getUriForFile(this, "com.atlas.scanner.fileprovider", pdf)
     }
     private fun shareSheet(item: ScanItem) {
-        val options = arrayOf("Share as PDF", "Share as Word (OCR text)", "Share as Images",
+        val options = arrayOf("WhatsApp", "Gmail", "Copy Link", "Share as PDF",
+            "Share as Word (OCR text)", "Share as Images",
             "Share as Long Image", "Save to Gallery", "Open PDF")
         AlertDialog.Builder(this).setTitle(item.name).setItems(options) { _, which ->
             when (which) {
-                0 -> sharePdf(item)
-                1 -> ocrToWord(item)
-                2 -> shareJpgs(item)
-                3 -> shareLongImage(item)
-                4 -> pdfToImages(item)
-                5 -> openPdf(item)
+                0 -> sharePdfTo(item, "com.whatsapp")
+                1 -> sharePdfTo(item, "com.google.android.gm")
+                2 -> toast("Cloud link nai — PDF share koro, file phone-ei ache")
+                3 -> sharePdf(item)
+                4 -> ocrToWord(item)
+                5 -> shareJpgs(item)
+                6 -> shareLongImage(item)
+                7 -> pdfToImages(item)
+                8 -> openPdf(item)
             }
         }.show()
+    }
+    private fun sharePdfTo(item: ScanItem, pkg: String) {
+        val uri = pdfUri(item) ?: return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"; setPackage(pkg)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, item.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try { startActivity(intent) } catch (_: Exception) { sharePdf(item) }
     }
     private fun sharePdf(item: ScanItem) {
         val uri = pdfUri(item) ?: return
@@ -2332,7 +2638,16 @@ class MainActivity : Activity() {
     private fun rename(item: ScanItem, done: () -> Unit) {
         val input = EditText(this)
         input.setText(item.name); input.setSelection(item.name.length)
-        AlertDialog.Builder(this).setTitle("Rename").setView(input)
+        AlertDialog.Builder(this).setTitle("Title").setView(input)
+            .setNeutralButton("Settings") { _, _ ->
+                val fmt = prefs().getString("name_format", "date")
+                AlertDialog.Builder(this).setTitle("Naming format")
+                    .setSingleChoiceItems(arrayOf("Prefix + date", "Prefix + serial"),
+                        if (fmt == "serial") 1 else 0) { d, w ->
+                        prefs().edit().putString("name_format",
+                            if (w == 1) "serial" else "date").apply(); d.dismiss()
+                    }.show()
+            }
             .setPositiveButton("Save") { _, _ ->
                 val newName = input.text.toString().trim()
                 if (newName.isNotEmpty()) {
