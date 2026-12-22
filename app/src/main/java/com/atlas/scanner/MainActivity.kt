@@ -129,6 +129,14 @@ class MainActivity : Activity() {
         if (bold) t.typeface = Typeface.DEFAULT_BOLD
         return t
     }
+    private fun icon(res: Int, sizeDp: Int, tint: Int): ImageView {
+        val iv = ImageView(this)
+        iv.setImageResource(res)
+        iv.setColorFilter(tint)
+        iv.scaleType = ImageView.ScaleType.FIT_CENTER
+        iv.layoutParams = lp(dp(sizeDp), dp(sizeDp))
+        return iv
+    }
     private fun bg(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable {
         val g = GradientDrawable(); g.setColor(color); g.cornerRadius = dp(radiusDp).toFloat()
         if (strokeColor != null) g.setStroke(dp(1), strokeColor)
@@ -196,17 +204,17 @@ class MainActivity : Activity() {
         val nav = LinearLayout(this); nav.orientation = LinearLayout.HORIZONTAL
         nav.setBackgroundColor(darkBg); nav.setPadding(0, dp(6), 0, dp(8))
         val items = listOf(
-            Triple("Home", "⌂") { showHome() },
-            Triple("Files", "▤") { showFiles() },
-            Triple("Tools", "▦") { showTools() },
-            Triple("Me", "◉") { showMe() }
+            Triple("Home", R.drawable.ic_home) { showHome() },
+            Triple("Files", R.drawable.ic_folder) { showFiles() },
+            Triple("Tools", R.drawable.ic_grid) { showTools() },
+            Triple("Me", R.drawable.ic_person) { showMe() }
         )
-        items.forEach { (label, glyph, fn) ->
+        items.forEach { (label, res, fn) ->
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             val activeTab = label == active
-            val g = text(glyph, 22f, if (activeTab) teal else greyTxt, true); g.gravity = Gravity.CENTER
-            val l = text(label, 12f, if (activeTab) teal else greyTxt, activeTab); l.gravity = Gravity.CENTER
+            val g = icon(res, 24, if (activeTab) teal else Color.parseColor("#BDBDBD"))
+            val l = text(label, 11f, if (activeTab) teal else Color.parseColor("#BDBDBD"), activeTab); l.gravity = Gravity.CENTER
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             nav.addView(c)
         }
@@ -221,8 +229,11 @@ class MainActivity : Activity() {
         frame.addView(root, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         if (fab) {
-            val f = Button(this); f.text = "◎"; f.textSize = 28f; f.isAllCaps = false
-            f.setTextColor(Color.WHITE); f.background = bg(teal, 999)
+            val f = android.widget.ImageButton(this)
+            f.setImageResource(R.drawable.ic_camera); f.setColorFilter(Color.WHITE)
+            f.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            f.setPadding(dp(14), dp(14), dp(14), dp(14))
+            f.background = bg(teal, 999); f.elevation = dp(6).toFloat()
             val flp = FrameLayout.LayoutParams(dp(56), dp(56))
             flp.gravity = Gravity.BOTTOM or Gravity.END
             flp.rightMargin = dp(16); flp.bottomMargin = dp(72)
@@ -240,6 +251,10 @@ class MainActivity : Activity() {
         val search = EditText(this); search.hint = "Search"; search.textSize = 15f
         search.setTextColor(Color.WHITE); search.setHintTextColor(greyTxt); search.setSingleLine(true)
         search.background = bg(darkPanel, 8); search.setPadding(dp(14), dp(10), dp(14), dp(10))
+        val searchIcon = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_search)
+        searchIcon?.setTint(greyTxt); searchIcon?.setBounds(0, 0, dp(20), dp(20))
+        search.setCompoundDrawables(searchIcon, null, null, null)
+        search.compoundDrawablePadding = dp(8)
         search.setText(searchQuery)
         search.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         search.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
@@ -247,32 +262,33 @@ class MainActivity : Activity() {
             searchQuery = search.text.toString().trim().lowercase(Locale.ROOT)
             showHome(); true
         }
-        val cloud = text("☁", 26f, Color.parseColor("#4A93EF"), true)
-        cloud.setPadding(dp(12), 0, dp(2), 0)
+        val cloud = icon(R.drawable.ic_cloud, 30, Color.parseColor("#4A93EF"))
+        cloud.layoutParams = lp(dp(42), dp(42)).apply { leftMargin = dp(6) }
+        cloud.setPadding(dp(6), dp(6), dp(6), dp(6))
         cloud.setOnClickListener { toast("Cloud sync nai — sob file phone-ei thake, Documents/ATLAS Scanner") }
         body.addView(row(search, cloud))
 
         // 4x2 quick actions
-        fun quick(glyph: String, label: String, color: Int, fn: () -> Unit): LinearLayout {
+        fun quick(res: Int, label: String, color: Int, fn: () -> Unit): LinearLayout {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             c.setPadding(0, dp(14), 0, dp(4))
-            val g = text(glyph, 28f, color, true); g.gravity = Gravity.CENTER
+            val g = icon(res, 32, color)
             val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
         body.addView(row(
-            quick("⌖", "Smart Scan", teal) { scanModeSheet() },
-            quick("▤", "PDF Tools", Color.parseColor("#E5484D")) { showTools() },
-            quick("▦", "Import Images", Color.parseColor("#4A93EF")) { pickGalleryImages() },
-            quick("⇩", "Import Files", Color.parseColor("#4A93EF")) { pickPdfImport { showDoc(it) } }
+            quick(R.drawable.ic_scan, "Smart Scan", teal) { scanModeSheet() },
+            quick(R.drawable.ic_pdf, "PDF Tools", Color.parseColor("#E5484D")) { showTools() },
+            quick(R.drawable.ic_image, "Import Images", Color.parseColor("#4A93EF")) { pickGalleryImages() },
+            quick(R.drawable.ic_import, "Import Files", Color.parseColor("#4A93EF")) { pickPdfImport { showDoc(it) } }
         ))
         body.addView(row(
-            quick("▭", "ID Cards", teal) { startScan("ID Card", 2) },
-            quick("T", "Extract Text", teal) { pickScanOrImport("Extract Text") { runOcr(it) } },
-            quick("✦", "Solver AI", teal) { pickScanOrImport("Solver AI") { runOcr(it) } },
-            quick("▦", "All", Color.parseColor("#4A93EF")) { showTools() }
+            quick(R.drawable.ic_id, "ID Cards", teal) { startScan("ID Card", 2) },
+            quick(R.drawable.ic_text, "Extract Text", teal) { pickScanOrImport("Extract Text") { runOcr(it) } },
+            quick(R.drawable.ic_sparkle, "Solver AI", teal) { pickScanOrImport("Solver AI") { runOcr(it) } },
+            quick(R.drawable.ic_grid, "All", Color.parseColor("#4A93EF")) { showTools() }
         ))
 
         // Recents
@@ -305,9 +321,10 @@ class MainActivity : Activity() {
         title.maxLines = 1; title.ellipsize = android.text.TextUtils.TruncateAt.END
         c.addView(title)
         val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
-        c.addView(text("${fmt.format(Date(item.created))}  |  ▭ ${item.pages}", 12f, greyTxt))
+        c.addView(text("${fmt.format(Date(item.created))}  |  ${item.pages} page", 12f, greyTxt))
         r.addView(c)
-        val box = text("☐", 20f, greyTxt); box.setPadding(dp(8), 0, 0, 0)
+        val box = icon(R.drawable.ic_checkbox, 20, greyTxt)
+        box.layoutParams = lp(dp(32), dp(32)); box.setPadding(dp(6), dp(6), dp(6), dp(6))
         box.setOnClickListener { showMore(item) }
         r.addView(box)
         r.setOnClickListener { showDoc(item) }
@@ -357,7 +374,7 @@ class MainActivity : Activity() {
         logoRow.addView(logo)
         logoRow.addView(col(
             text("ATLAS Scanner", 17f, Color.WHITE, true),
-            text("Version 1.1", 13f, greyTxt)
+            text("Version 1.2", 13f, greyTxt)
         ))
         body.addView(logoRow)
         val jpgRow = row()
@@ -382,7 +399,7 @@ class MainActivity : Activity() {
     }
 
     // ---------- PDF TOOLS (Pdf24 screenshot hubhu, ATLAS name) ----------
-    private data class Tool(val title: String, val sub: String, val glyph: String,
+    private data class Tool(val title: String, val sub: String, val iconRes: Int,
                             val tile: String, val glyphColor: Int, val fn: () -> Unit)
     private fun showTools() {
         screen = "tools"
@@ -394,39 +411,39 @@ class MainActivity : Activity() {
         body.addView(title)
         val blue = Color.parseColor("#4A93EF")
         val tools = listOf(
-            Tool("Compress Image", "Reduce image file size", "⤢", "#E8F6E9", maroon) { pickCompressImage() },
-            Tool("Compress", "Reduce PDF file size", "⤢", "#E8F6E9", maroon) {
+            Tool("Compress Image", "Reduce image file size", R.drawable.ic_image, "#E8F6E9", maroon) { pickCompressImage() },
+            Tool("Compress", "Reduce PDF file size", R.drawable.ic_compress, "#E8F6E9", maroon) {
                 pickScanOrImport("Compress") { compressDialog(it) } },
-            Tool("Delete", "Remove pages from PDF", "✕", "#F5E4EA", maroon) {
+            Tool("Delete", "Remove pages from PDF", R.drawable.ic_trash, "#F5E4EA", maroon) {
                 pickScanOrImport("Delete") { pageSelect(it, "delete") } },
-            Tool("Merge", "Drag & drop PDFs to merge", "+", "#E8EAF6", blue) { showMerge() },
-            Tool("Split", "Split PDF pages", "⑂", "#EBE7F5", maroon) {
+            Tool("Merge", "Drag & drop PDFs to merge", R.drawable.ic_merge, "#E8EAF6", blue) { showMerge() },
+            Tool("Split", "Split PDF pages", R.drawable.ic_split, "#EBE7F5", maroon) {
                 pickScanOrImport("Split") { pageSelect(it, "split") } },
-            Tool("Crop", "Crop PDF pages", "⌐", "#FEF2E2", maroon) {
+            Tool("Crop", "Crop PDF pages", R.drawable.ic_crop, "#FEF2E2", maroon) {
                 pickScanOrImport("Crop") { cropScreen(it, 1) } },
-            Tool("Fill & Sign", "Fill out forms and sign", "✎", "#E7F1FB", blue) {
+            Tool("Fill & Sign", "Fill out forms and sign", R.drawable.ic_pen, "#E7F1FB", blue) {
                 pickScanOrImport("Fill & Sign") { fillSign(it) } },
-            Tool("Extract", "Extract selected pages", "▦", "#E9F5E9", maroon) {
+            Tool("Extract", "Extract selected pages", R.drawable.ic_extract, "#E9F5E9", maroon) {
                 pickScanOrImport("Extract") { pageSelect(it, "extract") } },
-            Tool("HTML to PDF", "Convert HTML to PDF", "PDF", "#FCECED", maroon) { htmlScreen() },
-            Tool("Unlock PDF", "Remove password", "⚿", "#FEF1DE", maroon) { unlockFlow() },
-            Tool("Page Manager", "Manage PDF pages", "▦", "#E8E6F4", maroon) {
+            Tool("HTML to PDF", "Convert HTML to PDF", R.drawable.ic_code, "#FCECED", maroon) { htmlScreen() },
+            Tool("Unlock PDF", "Remove password", R.drawable.ic_unlock, "#FEF1DE", maroon) { unlockFlow() },
+            Tool("Page Manager", "Manage PDF pages", R.drawable.ic_grid, "#E8E6F4", maroon) {
                 pickScanOrImport("Page Manager") { pageManager(it) } },
-            Tool("Recent Files", "View recent PDFs", "◷", "#E6F2FE", blue) { showFiles() },
-            Tool("Image to PDF", "Convert photos to PDF", "▦", "#E7F1FB", blue) { pickGalleryImages() },
-            Tool("PDF to Image", "Save pages as JPG", "▤", "#E9F5E9", maroon) {
+            Tool("Recent Files", "View recent PDFs", R.drawable.ic_history, "#E6F2FE", blue) { showFiles() },
+            Tool("Image to PDF", "Convert photos to PDF", R.drawable.ic_image, "#E7F1FB", blue) { pickGalleryImages() },
+            Tool("PDF to Image", "Save pages as JPG", R.drawable.ic_pdf, "#E9F5E9", maroon) {
                 pickScanOrImport("PDF to Image") { pdfToImages(it) } },
-            Tool("Lock PDF", "Lock with password", "⚿", "#F5E4EA", maroon) { lockFlow() },
-            Tool("Watermark", "Add watermark text", "W", "#EBE7F5", maroon) {
+            Tool("Lock PDF", "Lock with password", R.drawable.ic_lock, "#F5E4EA", maroon) { lockFlow() },
+            Tool("Watermark", "Add watermark text", R.drawable.ic_drop, "#EBE7F5", maroon) {
                 pickScanOrImport("Watermark") { watermarkScreen(it) } },
-            Tool("OCR", "Extract text from PDF", "T", "#E8F6E9", maroon) {
+            Tool("OCR", "Extract text from PDF", R.drawable.ic_text, "#E8F6E9", maroon) {
                 pickScanOrImport("OCR") { runOcr(it) } },
-            Tool("Rotate", "Rotate PDF pages", "⟳", "#F8F6E1", maroon) {
+            Tool("Rotate", "Rotate PDF pages", R.drawable.ic_rotate, "#F8F6E1", maroon) {
                 pickScanOrImport("Rotate") { rotatePages(it) } },
-            Tool("Page Numbers", "Add page numbers", "#", "#E6F2FE", blue) {
+            Tool("Page Numbers", "Add page numbers", R.drawable.ic_hash, "#E6F2FE", blue) {
                 pickScanOrImport("Page Numbers") { addPageNumbers(it) } },
-            Tool("QR / Barcode", "Scan QR or barcode", "▦", "#FCECED", maroon) { pickQrImage() },
-            Tool("Scan", "Scan documents", "⌖", "#E8F6E9", maroon) { scanModeSheet() }
+            Tool("QR / Barcode", "Scan QR or barcode", R.drawable.ic_qr, "#FCECED", maroon) { pickQrImage() },
+            Tool("Scan", "Scan documents", R.drawable.ic_scan, "#E8F6E9", maroon) { scanModeSheet() }
         )
         tools.chunked(3).forEach { chunk ->
             if (chunk.first().title == "Image to PDF") {
@@ -444,10 +461,8 @@ class MainActivity : Activity() {
                 val tile = FrameLayout(this)
                 tile.background = bg(Color.parseColor(tool.tile), 8)
                 tile.layoutParams = lp(dp(36), dp(36))
-                val g = text(tool.glyph, if (tool.glyph.length > 1) 13f else 22f, tool.glyphColor, true)
-                g.gravity = Gravity.CENTER
-                tile.addView(g, FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                val g = icon(tool.iconRes, 24, tool.glyphColor)
+                tile.addView(g, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
                 card.addView(tile)
                 val t = text(tool.title, 14.5f, Color.BLACK, true)
                 t.gravity = Gravity.CENTER; t.maxLines = 1
@@ -473,24 +488,22 @@ class MainActivity : Activity() {
         // Pdf24 bottom nav: Home pill / Settings
         val nav = LinearLayout(this); nav.orientation = LinearLayout.HORIZONTAL
         nav.setBackgroundColor(Color.WHITE); nav.setPadding(0, dp(6), 0, dp(10))
-        fun navItem(label: String, glyph: String, selected: Boolean, fn: () -> Unit): LinearLayout {
+        fun navItem(label: String, res: Int, selected: Boolean, fn: () -> Unit): LinearLayout {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             val pillBox = FrameLayout(this)
             if (selected) pillBox.background = bg(Color.parseColor("#F0E1E6"), 999)
             pillBox.layoutParams = lp(dp(64), dp(32))
-            val g = text(glyph, 20f, if (selected) maroon else Color.parseColor("#757575"), true)
-            g.gravity = Gravity.CENTER
-            pillBox.addView(g, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val g = icon(res, 22, if (selected) maroon else Color.parseColor("#757575"))
+            pillBox.addView(g, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             c.addView(pillBox)
             val l = text(label, 12f, if (selected) maroon else Color.parseColor("#757575"), selected)
             l.gravity = Gravity.CENTER; l.setPadding(0, dp(4), 0, 0)
             c.addView(l); c.setOnClickListener { fn() }
             return c
         }
-        nav.addView(navItem("Home", "⌂", true) { showHome() })
-        nav.addView(navItem("Settings", "⚙", false) { showMe() })
+        nav.addView(navItem("Home", R.drawable.ic_home, true) { showHome() })
+        nav.addView(navItem("Settings", R.drawable.ic_settings, false) { showMe() })
         root.addView(nav)
         setContentView(root)
     }
@@ -541,7 +554,8 @@ class MainActivity : Activity() {
                 }.setNegativeButton("Cancel", null).show()
         }
         top.addView(tags)
-        val viewToggle = text(if (docGridView) " ☰" else " ▦", 22f, Color.WHITE, true)
+        val viewToggle = icon(if (docGridView) R.drawable.ic_list else R.drawable.ic_grid, 24, Color.WHITE)
+        viewToggle.layoutParams = lp(dp(36), dp(36)); viewToggle.setPadding(dp(6), dp(6), dp(6), dp(6))
         viewToggle.setOnClickListener { docGridView = !docGridView; showDoc(item) }
         top.addView(viewToggle)
         val more = text(" ⋮", 24f, Color.WHITE, true)
@@ -567,7 +581,7 @@ class MainActivity : Activity() {
         val addCell = col(); addCell.gravity = Gravity.CENTER
         addCell.background = bg(darkCard, 10)
         addCell.layoutParams = lp(dp(150), dp(200))
-        val addIcon = text("◎+", 34f, greyTxt, true); addIcon.gravity = Gravity.CENTER
+        val addIcon = icon(R.drawable.ic_camera, 40, greyTxt)
         val addLabel = text("Add Pages", 14f, greyTxt); addLabel.gravity = Gravity.CENTER
         addCell.addView(addIcon); addCell.addView(addLabel)
         addCell.setOnClickListener { pendingAppendDir = item.dir; scanModeSheet() }
@@ -597,26 +611,26 @@ class MainActivity : Activity() {
         val aiTxt = text("✦ Translate / summarize the document", 14f, teal)
         aiTxt.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         ai.addView(aiTxt)
-        val send = text("➤", 20f, teal, true)
+        val send = icon(R.drawable.ic_send, 22, teal)
         ai.addView(send)
         ai.setOnClickListener { runOcr(item) }
         body.addView(ai)
 
         // bottom action bar
         val bar = row(); bar.setPadding(0, dp(16), 0, 0)
-        fun act(glyph: String, label: String, fn: () -> Unit): LinearLayout {
+        fun act(res: Int, label: String, fn: () -> Unit): LinearLayout {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            val g = text(glyph, 20f, Color.WHITE, true); g.gravity = Gravity.CENTER
+            val g = icon(res, 24, Color.WHITE)
             val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
-        bar.addView(act("+", "Add") { pendingAppendDir = item.dir; scanModeSheet() })
-        bar.addView(act("◧", "Edit") { if (item.pages > 0) editPage(item, 1) })
-        bar.addView(act("⇪", "Share") { shareSheet(item) })
-        bar.addView(act("W", "To Word") { ocrToWord(item) })
-        bar.addView(act("✎", "Sign") { fillSign(item) })
+        bar.addView(act(R.drawable.ic_plus, "Add") { pendingAppendDir = item.dir; scanModeSheet() })
+        bar.addView(act(R.drawable.ic_edit, "Edit") { if (item.pages > 0) editPage(item, 1) })
+        bar.addView(act(R.drawable.ic_share, "Share") { shareSheet(item) })
+        bar.addView(act(R.drawable.ic_word, "To Word") { ocrToWord(item) })
+        bar.addView(act(R.drawable.ic_pen, "Sign") { fillSign(item) })
         body.addView(bar)
         setContentView(darkRoot("Files", body, fab = false, nav = false))
     }
@@ -661,19 +675,19 @@ class MainActivity : Activity() {
         ai.setOnClickListener { runOcr(item) }
         body.addView(ai)
         val bar = row(); bar.setPadding(0, dp(14), 0, 0)
-        fun act(glyph: String, label: String, fn: () -> Unit): LinearLayout {
+        fun act(res: Int, label: String, fn: () -> Unit): LinearLayout {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            val g = text(glyph, 20f, Color.WHITE, true); g.gravity = Gravity.CENTER
+            val g = icon(res, 24, Color.WHITE)
             val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
-        bar.addView(act("+", "Add") { pendingAppendDir = item.dir; scanModeSheet() })
-        bar.addView(act("◧", "Edit") { editPage(item, page) })
-        bar.addView(act("⇪", "Share") { shareSheet(item) })
-        bar.addView(act("W", "To Word") { ocrToWord(item) })
-        bar.addView(act("✎", "Sign") { fillSign(item) })
+        bar.addView(act(R.drawable.ic_plus, "Add") { pendingAppendDir = item.dir; scanModeSheet() })
+        bar.addView(act(R.drawable.ic_edit, "Edit") { editPage(item, page) })
+        bar.addView(act(R.drawable.ic_share, "Share") { shareSheet(item) })
+        bar.addView(act(R.drawable.ic_word, "To Word") { ocrToWord(item) })
+        bar.addView(act(R.drawable.ic_pen, "Sign") { fillSign(item) })
         body.addView(bar)
         setContentView(darkRoot("Files", body, fab = false, nav = false))
     }
@@ -727,7 +741,7 @@ class MainActivity : Activity() {
         pagerPill.background = bg(darkCard, 999)
         pagerPill.setPadding(dp(14), dp(6), dp(14), dp(6))
         pager.addView(pagerPill)
-        val cmp = pill("⧉ Compare", false, dark = true); cmp.textSize = 13f
+        val cmp = pill("Compare", false, dark = true); cmp.textSize = 13f
         cmp.layoutParams = lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { leftMargin = dp(10) }
         cmp.setOnClickListener { compare = !compare; renderPreview() }
         cmp.visibility = View.GONE
@@ -772,23 +786,23 @@ class MainActivity : Activity() {
         // toolbar + green check
         val tools = HorizontalScrollView(this); tools.isHorizontalScrollBarEnabled = false
         val toolRow = row(); toolRow.setPadding(0, dp(12), 0, 0)
-        fun tool(glyph: String, label: String, fn: () -> Unit): LinearLayout {
+        fun tool(res: Int, label: String, fn: () -> Unit): LinearLayout {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
             c.layoutParams = lp(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT)
-            val g = text(glyph, 20f, Color.WHITE, true); g.gravity = Gravity.CENTER
+            val g = icon(res, 26, Color.WHITE)
             val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER; l.maxLines = 2
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
-        toolRow.addView(tool("◎", "Retake") {
+        toolRow.addView(tool(R.drawable.ic_camera, "Retake") {
             retakeTarget = item to page
             startScan("Scan", 1)
         })
-        toolRow.addView(tool("⟲", "Left") { rotateSinglePage(item, page) { editPage(loadItem(item.dir) ?: item, page) } })
-        toolRow.addView(tool("⌐", "Crop") { cropScreen(item, page) })
-        toolRow.addView(tool("T", "Extract Text") { runOcr(item) })
-        toolRow.addView(tool("✎", "Sign") { fillSign(item) })
-        toolRow.addView(tool("▦", "Manage Pages") { pageManager(item) })
+        toolRow.addView(tool(R.drawable.ic_rotate_left, "Left") { rotateSinglePage(item, page) { editPage(loadItem(item.dir) ?: item, page) } })
+        toolRow.addView(tool(R.drawable.ic_crop, "Crop") { cropScreen(item, page) })
+        toolRow.addView(tool(R.drawable.ic_text, "Extract Text") { runOcr(item) })
+        toolRow.addView(tool(R.drawable.ic_pen, "Sign") { fillSign(item) })
+        toolRow.addView(tool(R.drawable.ic_grid, "Manage Pages") { pageManager(item) })
         tools.addView(toolRow)
         val barRow = row(); barRow.gravity = Gravity.CENTER_VERTICAL
         tools.layoutParams = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -2868,7 +2882,7 @@ class MainActivity : Activity() {
                             }
                             .setNegativeButton("Pore", null).show()
                     } else if (manual) {
-                        toast("Latest version-ei acho (1.1)")
+                        toast("Latest version-ei acho (1.2)")
                     }
                 }
             } catch (_: Exception) {
@@ -2885,6 +2899,6 @@ class MainActivity : Activity() {
         private const val REQ_FILE = 1005
         private const val REQ_COMPRESS_IMG = 1006
         private const val REQ_RETAKE = 1007
-        private const val CURRENT_VERSION_CODE = 2
+        private const val CURRENT_VERSION_CODE = 3
     }
 }
