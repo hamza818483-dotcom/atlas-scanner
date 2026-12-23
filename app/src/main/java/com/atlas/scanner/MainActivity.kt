@@ -1312,7 +1312,7 @@ class MainActivity : Activity(), LifecycleOwner {
         body.addView(pager)
 
         // filter strip
-        val filters = listOf("Original", "Clean Scan", "Lighten", "Enhance", "✦ Magic Pro", "No Watermark", "No Shadow", "No Handwriting", "B&W", "Eco")
+        val filters = listOf("Original", "Lighten", "Enhance", "✦ Magic Pro", "No Watermark", "No Shadow", "No Handwriting", "B&W", "Eco")
         val strip = HorizontalScrollView(this); strip.isHorizontalScrollBarEnabled = false
         val stripRow = row()
         val filterViews = mutableListOf<Pair<String, LinearLayout>>()
@@ -1351,12 +1351,9 @@ class MainActivity : Activity(), LifecycleOwner {
         val toolRow = row(); toolRow.setPadding(0, dp(12), 0, 0)
         fun tool(res: Int, label: String, fn: () -> Unit): LinearLayout {
             val c = col(); c.gravity = Gravity.CENTER_HORIZONTAL
-            c.layoutParams = lp(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT)
-            c.setPadding(dp(4), dp(6), dp(4), dp(6))
-            c.isClickable = true; c.isFocusable = true
-            val g = icon(res, 24, Color.WHITE)
-            val l = text(label, 11f, Color.WHITE); l.gravity = Gravity.CENTER; l.maxLines = 2
-            l.setPadding(0, dp(2), 0, 0)
+            c.layoutParams = lp(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT)
+            val g = icon(res, 26, Color.WHITE)
+            val l = text(label, 12f, Color.WHITE); l.gravity = Gravity.CENTER; l.maxLines = 2
             c.addView(g); c.addView(l); c.setOnClickListener { fn() }
             return c
         }
@@ -1437,7 +1434,6 @@ class MainActivity : Activity(), LifecycleOwner {
     private fun applyFilter(src: Bitmap, name: String): Bitmap {
         if (PageEngine.init()) {
             when (name) {
-                "Clean Scan" -> return PageEngine.blackWhite(src)
                 "Enhance" -> return PageEngine.enhance(src, strong = false)
                 "✦ Magic Pro" -> return PageEngine.enhance(src, strong = true)
                 "B&W" -> return PageEngine.blackWhite(src)
@@ -1449,9 +1445,6 @@ class MainActivity : Activity(), LifecycleOwner {
         val paint = Paint()
         val cm = ColorMatrix()
         when (name) {
-            "Clean Scan" -> cm.set(floatArrayOf(
-                1.0f, 1.0f, 1.0f, 0f, -420f, 1.0f, 1.0f, 1.0f, 0f, -420f,
-                1.0f, 1.0f, 1.0f, 0f, -420f, 0f, 0f, 0f, 1f, 0f))
             "Lighten" -> cm.set(floatArrayOf(
                 1.15f, 0f, 0f, 0f, 28f, 0f, 1.15f, 0f, 0f, 28f,
                 0f, 0f, 1.15f, 0f, 28f, 0f, 0f, 0f, 1f, 0f))
@@ -3529,14 +3522,15 @@ class MainActivity : Activity(), LifecycleOwner {
     private fun checkForUpdate(manual: Boolean = false) {
         Thread {
             try {
-                val conn = URL("https://atlascourses.com/app-update/atlas-scanner.json")
+                val conn = URL("https://atlascourses.com/app-update/atlas-scanner.json?t=" + System.currentTimeMillis())
                     .openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000; conn.readTimeout = 8000
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val latest = json.optInt("versionCode", 0)
                 val apkUrl = json.optString("apkUrl", "")
                 runOnUiThread {
-                    if (latest > CURRENT_VERSION_CODE && apkUrl.isNotEmpty()) {
+                    val cur = try { packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt() } catch (_: Exception) { 0 }
+                    if (latest > cur && apkUrl.isNotEmpty()) {
                         AlertDialog.Builder(this).setTitle("Update available")
                             .setMessage("ATLAS Scanner ${json.optString("versionName")} ready. Update korba?")
                             .setPositiveButton("Update") { _, _ ->
@@ -3544,7 +3538,7 @@ class MainActivity : Activity(), LifecycleOwner {
                             }
                             .setNegativeButton("Pore", null).show()
                     } else if (manual) {
-                        toast("Latest version-ei acho (1.4)")
+                        toast("Latest version-ei acho (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" }) + ")")
                     }
                 }
             } catch (_: Exception) {
@@ -3561,7 +3555,6 @@ class MainActivity : Activity(), LifecycleOwner {
         private const val REQ_FILE = 1005
         private const val REQ_COMPRESS_IMG = 1006
         private const val REQ_RETAKE = 1007
-        private const val CURRENT_VERSION_CODE = 5
         private const val REQ_CAMERA_PERM = 1008
     }
 }
