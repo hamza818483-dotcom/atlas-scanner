@@ -149,7 +149,7 @@ object PageEngine {
             val m = Imgproc.getPerspectiveTransform(srcPts, dstPts)
             Imgproc.warpPerspective(
                 mat, dst, m, Size(outW, outH),
-                Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE, Scalar()
+                Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE, Scalar(0.0)
             )
             srcPts.release(); dstPts.release(); m.release()
             val out = Bitmap.createBitmap(outW.toInt(), outH.toInt(), Bitmap.Config.ARGB_8888)
