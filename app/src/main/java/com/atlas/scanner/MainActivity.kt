@@ -134,6 +134,14 @@ class MainActivity : Activity(), LifecycleOwner {
     private val cameraPages = mutableListOf<File>()
     @Volatile private var lastQuad: List<Point>? = null
     @Volatile private var lastQuadAt = 0L
+    @Volatile private var lastAnalyzeAt = 0L
+    private var camThumbBox: FrameLayout? = null
+    private var camThumbImg: ImageView? = null
+    private var camCountBadge: TextView? = null
+    private var camComplete: Button? = null
+    private var camImports: View? = null
+    private var camUndo: View? = null
+    private var camAllFeat: View? = null
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private fun batchMode(): Boolean = prefs().getBoolean("batch_mode", true)
     private fun setBatchMode(v: Boolean) = prefs().edit().putBoolean("batch_mode", v).apply()
@@ -572,11 +580,21 @@ class MainActivity : Activity(), LifecycleOwner {
     private class QuadOverlay(ctx: Context) : View(ctx) {
         var quad: List<PointF>? = null
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#10CD95"); style = Paint.Style.STROKE
-            strokeWidth = 5f; strokeJoin = Paint.Join.ROUND
+            color = Color.parseColor("#2196F3"); style = Paint.Style.STROKE
+            strokeWidth = 7f; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+        }
+        private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(110, 0, 0, 0); style = Paint.Style.STROKE
+            strokeWidth = 11f; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
         }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(28, 16, 205, 149); style = Paint.Style.FILL
+            color = Color.argb(34, 33, 150, 243); style = Paint.Style.FILL
+        }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2196F3"); style = Paint.Style.FILL
+        }
+        private val dotCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; style = Paint.Style.FILL
         }
         override fun onDraw(canvas: Canvas) {
             val q = quad ?: return
@@ -586,8 +604,12 @@ class MainActivity : Activity(), LifecycleOwner {
             for (i in 1..3) path.lineTo(q[i].x, q[i].y)
             path.close()
             canvas.drawPath(path, fill)
+            canvas.drawPath(path, shadow)
             canvas.drawPath(path, line)
-            q.forEach { canvas.drawCircle(it.x, it.y, 9f, line) }
+            q.forEach {
+                canvas.drawCircle(it.x, it.y, 13f, dot)
+                canvas.drawCircle(it.x, it.y, 6f, dotCore)
+            }
         }
     }
 
@@ -718,9 +740,10 @@ class MainActivity : Activity(), LifecycleOwner {
         undo.setOnClickListener {
             if (cameraPages.isNotEmpty()) {
                 cameraPages.removeAt(cameraPages.lastIndex).delete()
-                showCamera(cameraMode)
+                refreshCameraAfterCapture()
             }
         }
+        camUndo = undo; camAllFeat = allFeat
         leftBox.addView(undo, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
         if (cameraPages.isNotEmpty()) allFeat.visibility = View.GONE
         shutterRow.addView(leftBox)
@@ -759,16 +782,17 @@ class MainActivity : Activity(), LifecycleOwner {
         complete.setOnClickListener { finishCameraPages() }
         rightBox.addView(complete, FrameLayout.LayoutParams(dp(104), dp(48), Gravity.CENTER))
         if (cameraPages.isNotEmpty()) imports.visibility = View.GONE
+        camComplete = complete; camImports = imports
         shutterRow.addView(rightBox)
         bottom.addView(shutterRow)
         root.addView(bottom, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         // Batch thumbnail + red count badge + Modify (video, click-er por)
-        if (cameraPages.isNotEmpty()) {
+        run {
             val thumbBox = FrameLayout(this)
             val t = ImageView(this); t.scaleType = ImageView.ScaleType.CENTER_CROP
-            decodeSampled(cameraPages.last(), 200)?.let { t.setImageBitmap(it) }
+            cameraPages.lastOrNull()?.let { f -> decodeSampled(f, 200)?.let { t.setImageBitmap(it) } }
             t.background = bg(Color.WHITE, 4)
             thumbBox.addView(t, FrameLayout.LayoutParams(dp(52), dp(66)))
             val countBadge = text("${cameraPages.size}", 13f, Color.WHITE, true)
@@ -783,6 +807,8 @@ class MainActivity : Activity(), LifecycleOwner {
             thumbBox.setOnClickListener { finishCameraPages() }
             val tlp = FrameLayout.LayoutParams(dp(64), dp(84), Gravity.BOTTOM or Gravity.END)
             tlp.rightMargin = dp(14); tlp.bottomMargin = dp(196)
+            thumbBox.visibility = if (cameraPages.isEmpty()) View.GONE else View.VISIBLE
+            camThumbBox = thumbBox; camThumbImg = t; camCountBadge = countBadge
             root.addView(thumbBox, tlp)
         }
 
@@ -801,6 +827,20 @@ class MainActivity : Activity(), LifecycleOwner {
         bindCamera(previewView, overlay)
     }
 
+    // Batch capture: camera screen rebuild na kore in-place update — direct capture, no lag
+    private fun refreshCameraAfterCapture() {
+        val has = cameraPages.isNotEmpty()
+        camThumbBox?.visibility = if (has) View.VISIBLE else View.GONE
+        camComplete?.visibility = if (has) View.VISIBLE else View.GONE
+        camImports?.visibility = if (has) View.GONE else View.VISIBLE
+        camUndo?.visibility = if (has) View.VISIBLE else View.GONE
+        camAllFeat?.visibility = if (has) View.GONE else View.VISIBLE
+        camCountBadge?.text = "${cameraPages.size}"
+        cameraPages.lastOrNull()?.let { f ->
+            decodeSampled(f, 200)?.let { camThumbImg?.setImageBitmap(it) }
+        }
+    }
+
     private fun bindCamera(previewView: PreviewView, overlay: QuadOverlay) {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
@@ -810,14 +850,15 @@ class MainActivity : Activity(), LifecycleOwner {
                     .setTargetAspectRatio(AspectRatio.RATIO_4_3).build()
                 preview.setSurfaceProvider(previewView.surfaceProvider)
                 val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(1280, 960))
                     .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                     .build()
                 analysis.setAnalyzer(cameraExecutor) { proxy -> analyzeFrame(proxy, overlay) }
                 val capture = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                    .setJpegQuality(95)
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setJpegQuality(93)
                     .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                     .build()
                 cameraCapture = capture
@@ -835,6 +876,9 @@ class MainActivity : Activity(), LifecycleOwner {
     }
 
     private fun analyzeFrame(proxy: ImageProxy, overlay: QuadOverlay) {
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastAnalyzeAt < 90) { proxy.close(); return }
+        lastAnalyzeAt = nowMs
         try {
             if (!PageEngine.ready) { PageEngine.init() }
             val plane = proxy.planes[0]
@@ -861,15 +905,22 @@ class MainActivity : Activity(), LifecycleOwner {
             if (quad != null) {
                 // Smooth toward previous quad (anti-flicker, CamScanner feel)
                 val prev = lastQuad
-                val smoothed = if (prev != null && System.currentTimeMillis() - lastQuadAt < 600) {
-                    quad.mapIndexed { i, p ->
-                        Point(prev[i].x + (p.x - prev[i].x) * 0.45,
-                              prev[i].y + (p.y - prev[i].y) * 0.45)
-                    }
-                } else quad
+                val maxMove = if (prev != null) quad.indices.maxOf {
+                    max(kotlin.math.abs(quad[it].x - prev[it].x),
+                        kotlin.math.abs(quad[it].y - prev[it].y))
+                } else 1.0
+                val smoothed = when {
+                    prev != null && maxMove < 0.004 -> prev // deadband: boundary kapbe na
+                    prev != null && System.currentTimeMillis() - lastQuadAt < 900 ->
+                        quad.mapIndexed { i, p ->
+                            Point(prev[i].x + (p.x - prev[i].x) * 0.30,
+                                  prev[i].y + (p.y - prev[i].y) * 0.30)
+                        }
+                    else -> quad
+                }
                 lastQuad = smoothed; lastQuadAt = System.currentTimeMillis()
             }
-            val show = if (System.currentTimeMillis() - lastQuadAt < 700) lastQuad else null
+            val show = if (System.currentTimeMillis() - lastQuadAt < 1200) lastQuad else null
             runOnUiThread {
                 if (screen != "camera") return@runOnUiThread
                 val vw = overlay.width.toFloat(); val vh = overlay.height.toFloat()
@@ -933,7 +984,7 @@ class MainActivity : Activity(), LifecycleOwner {
                             else -> 1
                         }
                         if (cameraPages.size >= limit) finishCameraPages()
-                        else showCamera(cameraMode) // Batch badge + count maintain
+                        else refreshCameraAfterCapture() // direct next capture, camera rebind na
                     }
                 } catch (e: Exception) {
                     runOnUiThread { capturing = false; toast("Capture fail: ${e.message}") }
@@ -967,7 +1018,7 @@ class MainActivity : Activity(), LifecycleOwner {
     }
 
     private fun saveCapturedPages(files: List<File>, prefix: String) {
-        toast("Save hochhe...")
+        // Direct capture: "Save hochhe" bola hobe na, edit screen soja khulbe
         Thread {
             try {
                 PageEngine.init()
@@ -1005,16 +1056,23 @@ class MainActivity : Activity(), LifecycleOwner {
                         if (enh !== src) enh.recycle(); src.recycle()
                     } else f.copyTo(pageFile, overwrite = true)
                     pageCount++
-                    if (prefs().getBoolean("save_jpg", true)) {
-                        saveToMediaStore(pageFile, "${displayName}_page_$n.jpg",
-                            "image/jpeg", "Pictures/ATLAS Scanner")
-                    }
                     f.delete()
                 }
                 val pdfFile = File(dir, "doc.pdf")
-                buildPdfFromPages(dir, pageCount, pdfFile)
                 writeMeta(dir, displayName, pageCount)
-                saveToMediaStore(pdfFile, "$displayName.pdf", "application/pdf", "Documents/ATLAS Scanner")
+                // PDF + gallery save background-e — capture direct edit screen-e jabe
+                Thread {
+                    try {
+                        buildPdfFromPages(dir, pageCount, pdfFile)
+                        saveToMediaStore(pdfFile, "$displayName.pdf", "application/pdf", "Documents/ATLAS Scanner")
+                        if (prefs().getBoolean("save_jpg", true)) {
+                            for (n in (startPage + 1)..pageCount) {
+                                saveToMediaStore(File(dir, "page_$n.jpg"),
+                                    "${displayName}_page_$n.jpg", "image/jpeg", "Pictures/ATLAS Scanner")
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }.start()
                 runOnUiThread {
                     val item = loadItem(dir)
                     when {

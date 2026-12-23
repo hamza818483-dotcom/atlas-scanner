@@ -44,14 +44,14 @@ object PageEngine {
      */
     fun detectQuad(grayIn: Mat): List<Point>? {
         if (!ready || grayIn.empty()) return null
-        val scale = 640.0 / max(grayIn.cols(), 1)
+        val scale = 800.0 / max(grayIn.cols(), 1)
         val small = Mat()
         val blur = Mat()
         val edges = Mat()
         val hierarchy = Mat()
         try {
             if (scale < 1.0) {
-                Imgproc.resize(grayIn, small, Size(640.0, grayIn.rows() * scale))
+                Imgproc.resize(grayIn, small, Size(800.0, grayIn.rows() * scale))
             } else {
                 grayIn.copyTo(small)
             }
