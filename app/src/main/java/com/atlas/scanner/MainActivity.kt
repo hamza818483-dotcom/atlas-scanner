@@ -3544,7 +3544,7 @@ class MainActivity : Activity(), LifecycleOwner {
                             }
                             .setNegativeButton("Pore", null).show()
                     } else if (manual) {
-                        toast("Latest version-ei acho (1.3)")
+                        toast("Latest version-ei acho (1.4)")
                     }
                 }
             } catch (_: Exception) {
@@ -3561,7 +3561,7 @@ class MainActivity : Activity(), LifecycleOwner {
         private const val REQ_FILE = 1005
         private const val REQ_COMPRESS_IMG = 1006
         private const val REQ_RETAKE = 1007
-        private const val CURRENT_VERSION_CODE = 4
+        private const val CURRENT_VERSION_CODE = 5
         private const val REQ_CAMERA_PERM = 1008
     }
 }
