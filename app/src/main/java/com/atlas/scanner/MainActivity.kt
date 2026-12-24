@@ -3531,18 +3531,89 @@ class MainActivity : Activity(), LifecycleOwner {
                 runOnUiThread {
                     val cur = try { packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt() } catch (_: Exception) { 0 }
                     if (latest > cur && apkUrl.isNotEmpty()) {
-                        AlertDialog.Builder(this).setTitle("Update available")
-                            .setMessage("ATLAS Scanner ${json.optString("versionName")} ready. Update korba?")
-                            .setPositiveButton("Update") { _, _ ->
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                            }
-                            .setNegativeButton("Pore", null).show()
+                        showUpdateDialog(json.optString("versionName"), apkUrl)
                     } else if (manual) {
                         toast("Latest version-ei acho (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" }) + ")")
                     }
                 }
-            } catch (_: Exception) {
-                if (manual) runOnUiThread { toast("Update check fail, net check koro") }
+            } catch (e: Exception) {
+                android.util.Log.e("ATLAS_UPDATE", "checkForUpdate failed", e)
+                if (manual) runOnUiThread { toast("Update check fail: ${e.javaClass.simpleName}: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun showUpdateDialog(versionName: String, apkUrl: String) {
+        val pad = dp(24)
+        val root = col(); root.setPadding(pad, pad, pad, dp(12))
+        val icon = ImageView(this); icon.setImageResource(R.mipmap.ic_launcher)
+        icon.layoutParams = lp(dp(56), dp(56)).apply { bottomMargin = dp(14) }
+        root.addView(icon)
+        val title = text("Notun Update Available", 19f, Color.WHITE, true)
+        title.setPadding(0, 0, 0, dp(6)); root.addView(title)
+        val msg = text("ATLAS Scanner $versionName ready ache. Ekhoni update kore niche —\nnotun feature o bug fix thakbe.", 14f, Color.parseColor("#BDBDBD"))
+        msg.setPadding(0, 0, 0, dp(18)); root.addView(msg)
+        val progressRow = row(); progressRow.visibility = View.GONE
+        val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progressBar.max = 100; progressBar.layoutParams = lp(0, dp(6), 1f)
+        progressBar.progressTintList = android.content.res.ColorStateList.valueOf(teal)
+        progressBar.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#3A3A3C"))
+        progressRow.addView(progressBar)
+        val progressTxt = text("0%", 12f, Color.parseColor("#BDBDBD"))
+        progressTxt.setPadding(dp(8), 0, 0, 0); progressRow.addView(progressTxt)
+        progressRow.setPadding(0, 0, 0, dp(12)); root.addView(progressRow)
+
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setView(root).setCancelable(true).create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val btnRow = row(); btnRow.gravity = Gravity.END
+        val later = text("Pore", 15f, Color.parseColor("#BDBDBD"), true)
+        later.setPadding(dp(16), dp(10), dp(16), dp(10))
+        later.setOnClickListener { dialog.dismiss() }
+        val update = text("Update Koro", 15f, Color.WHITE, true)
+        update.background = bg(teal, 8); update.setPadding(dp(20), dp(10), dp(20), dp(10))
+        update.setOnClickListener {
+            update.isEnabled = false; update.alpha = 0.6f; later.visibility = View.GONE
+            progressRow.visibility = View.VISIBLE
+            downloadAndInstallApk(apkUrl) { pct ->
+                runOnUiThread { progressBar.progress = pct; progressTxt.text = "$pct%" }
+            }
+        }
+        btnRow.addView(later); val sp = View(this); sp.layoutParams = lp(dp(8), dp(1)); btnRow.addView(sp)
+        btnRow.addView(update)
+        root.addView(btnRow)
+        root.background = bg(Color.parseColor("#1C1C1E"), 16)
+        dialog.show()
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String, onProgress: (Int) -> Unit) {
+        Thread {
+            try {
+                val conn = URL(apkUrl).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000; conn.readTimeout = 15000
+                conn.instanceFollowRedirects = true
+                val total = conn.contentLength
+                val outFile = File(cacheDir, "update.apk")
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        val buf = ByteArray(8192); var read: Int; var done = 0L
+                        while (input.read(buf).also { read = it } != -1) {
+                            output.write(buf, 0, read); done += read
+                            if (total > 0) onProgress((done * 100 / total).toInt())
+                        }
+                    }
+                }
+                runOnUiThread {
+                    val uri = FileProvider.getUriForFile(this, "com.atlas.scanner.fileprovider", outFile)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try { startActivity(intent) }
+                    catch (e: Exception) { toast("Install khola jay nai: ${e.message}") }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("Download fail: ${e.message}") }
             }
         }.start()
     }
