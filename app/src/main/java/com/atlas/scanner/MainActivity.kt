@@ -441,9 +441,10 @@ class MainActivity : Activity(), LifecycleOwner {
         val logo = ImageView(this); logo.setImageResource(R.drawable.atlas_scanner_logo)
         logo.layoutParams = lp(dp(54), dp(54)).apply { rightMargin = dp(14) }
         logoRow.addView(logo)
+        val installedVersion = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" }
         logoRow.addView(col(
             text("ATLAS Scanner", 17f, Color.WHITE, true),
-            text("Version 1.3", 13f, greyTxt)
+            text("Version $installedVersion", 13f, greyTxt)
         ))
         body.addView(logoRow)
         val jpgRow = row()
