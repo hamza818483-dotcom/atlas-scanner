@@ -170,21 +170,23 @@ object PageEngine {
         try {
             Utils.bitmapToMat(src, mat)
             Imgproc.cvtColor(mat, rgb, Imgproc.COLOR_RGBA2RGB)
-            // Illumination correction: divide by heavily blurred background.
+            // Illumination correction: divide by blurred background, but blend back
+            // with the original so paper texture/ink tone isn't blown fully white.
             Imgproc.GaussianBlur(rgb, bg, Size(0.0, 0.0), 51.0)
-            Core.divide(rgb, bg, divided, 255.0)
-            // CLAHE on lightness only.
+            Core.divide(rgb, bg, divided, 230.0)
+            Core.addWeighted(divided, 0.8, rgb, 0.2, 0.0, divided)
+            // CLAHE on lightness only — gentler clip so midtones/text don't clip to white.
             Imgproc.cvtColor(divided, lab, Imgproc.COLOR_RGB2Lab)
             val channels = mutableListOf<Mat>()
             Core.split(lab, channels)
-            val clahe = Imgproc.createCLAHE(if (strong) 2.4 else 2.0, Size(8.0, 8.0))
+            val clahe = Imgproc.createCLAHE(if (strong) 1.8 else 1.3, Size(8.0, 8.0))
             clahe.apply(channels[0], channels[0])
             Core.merge(channels, lab)
             channels.forEach { it.release() }
             Imgproc.cvtColor(lab, divided, Imgproc.COLOR_Lab2RGB)
-            // Unsharp mask for crisp text.
+            // Unsharp mask for crisp text (lighter amount).
             Imgproc.GaussianBlur(divided, blur, Size(0.0, 0.0), 3.0)
-            Core.addWeighted(divided, 1.6, blur, -0.6, 0.0, sharp)
+            Core.addWeighted(divided, 1.35, blur, -0.35, 0.0, sharp)
             val rgba = Mat()
             Imgproc.cvtColor(sharp, rgba, Imgproc.COLOR_RGB2RGBA)
             val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
@@ -211,7 +213,7 @@ object PageEngine {
                 .coerceIn(21, 81)
             Imgproc.adaptiveThreshold(
                 gray, out, 255.0, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C,
-                Imgproc.THRESH_BINARY, block, 10.0
+                Imgproc.THRESH_BINARY, block, 15.0
             )
             val rgba = Mat()
             Imgproc.cvtColor(out, rgba, Imgproc.COLOR_GRAY2RGBA)

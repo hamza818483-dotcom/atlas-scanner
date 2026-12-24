@@ -851,7 +851,6 @@ class MainActivity : Activity(), LifecycleOwner {
                 preview.setSurfaceProvider(previewView.surfaceProvider)
                 val analysis = ImageAnalysis.Builder()
                     .setTargetResolution(android.util.Size(1280, 960))
-                    .setTargetAspectRatio(AspectRatio.RATIO_4_3)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                     .build()
@@ -867,8 +866,9 @@ class MainActivity : Activity(), LifecycleOwner {
                     this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, capture)
                 if (torchOn) boundCamera?.cameraControl?.enableTorch(true)
             } catch (e: Exception) {
+                android.util.Log.e("ATLAS_CAM", "bindCamera failed", e)
                 runOnUiThread {
-                    toast("Camera khola jay nai, ML Kit scanner khulchhe")
+                    toast("Camera khola jay nai (${e.javaClass.simpleName}: ${e.message}), ML Kit scanner khulchhe")
                     startScan(pendingPrefix, if (batchMode()) 100 else 1)
                 }
             }
