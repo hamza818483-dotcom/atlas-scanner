@@ -3533,11 +3533,16 @@ class MainActivity : Activity(), LifecycleOwner {
 
     // ---------- Update check ----------
     private fun checkForUpdate(manual: Boolean = false) {
+        if (manual) runOnUiThread { toast("Checking...") }
         Thread {
             try {
                 val conn = URL("https://atlascourses.com/app-update/atlas-scanner.json?t=" + System.currentTimeMillis())
                     .openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000; conn.readTimeout = 8000
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "ATLASScanner")
+                val code = conn.responseCode
+                if (code !in 200..299) throw Exception("HTTP $code")
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val latest = json.optInt("versionCode", 0)
                 val apkUrl = json.optString("apkUrl", "")
