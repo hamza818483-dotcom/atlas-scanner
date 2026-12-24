@@ -134,6 +134,9 @@ class MainActivity : Activity(), LifecycleOwner {
     private val cameraPages = mutableListOf<File>()
     @Volatile private var lastQuad: List<Point>? = null
     @Volatile private var lastQuadAt = 0L
+    // Doc-dir names jegula ekbar public gallery/Documents-e save hoye geche
+    // (Share-sheet confirm-er por), jate duibar save na hoy.
+    private val publiclySaved = mutableSetOf<String>()
     @Volatile private var lastAnalyzeAt = 0L
     private var camThumbBox: FrameLayout? = null
     private var camThumbImg: ImageView? = null
@@ -1060,19 +1063,10 @@ class MainActivity : Activity(), LifecycleOwner {
                 }
                 val pdfFile = File(dir, "doc.pdf")
                 writeMeta(dir, displayName, pageCount)
-                // PDF + gallery save background-e — capture direct edit screen-e jabe
-                Thread {
-                    try {
-                        buildPdfFromPages(dir, pageCount, pdfFile)
-                        saveToMediaStore(pdfFile, "$displayName.pdf", "application/pdf", "Documents/ATLAS Scanner")
-                        if (prefs().getBoolean("save_jpg", true)) {
-                            for (n in (startPage + 1)..pageCount) {
-                                saveToMediaStore(File(dir, "page_$n.jpg"),
-                                    "${displayName}_page_$n.jpg", "image/jpeg", "Pictures/ATLAS Scanner")
-                            }
-                        }
-                    } catch (_: Exception) {}
-                }.start()
+                // Shudhu local PDF build hobe (review/edit-er jonno dorkar), kintu
+                // gallery/Documents-e public save hobe na jotokhon na user Share-e click kore
+                // (confirm-then-save flow, user-er ask onujayi).
+                buildPdfFromPages(dir, pageCount, pdfFile)
                 runOnUiThread {
                     val item = loadItem(dir)
                     when {
@@ -3124,6 +3118,24 @@ class MainActivity : Activity(), LifecycleOwner {
     }
     private fun shareSheet(item: ScanItem) {
         screen = "share"
+        // Confirm-then-save: user review grid dekhe Share-e asholeই ekhane
+        // PDF+JPG public gallery/Documents-e save hobe (ekbar-i, flag diye double-save rokhte).
+        if (!publiclySaved.contains(item.dir.name)) {
+            publiclySaved.add(item.dir.name)
+            val displayName = item.name
+            val pdfFile = File(item.dir, "doc.pdf")
+            Thread {
+                try {
+                    saveToMediaStore(pdfFile, "$displayName.pdf", "application/pdf", "Documents/ATLAS Scanner")
+                    if (prefs().getBoolean("save_jpg", true)) {
+                        for (n in 1..item.pages) {
+                            saveToMediaStore(File(item.dir, "page_$n.jpg"),
+                                "${displayName}_page_$n.jpg", "image/jpeg", "Pictures/ATLAS Scanner")
+                        }
+                    }
+                } catch (_: Exception) {}
+            }.start()
+        }
         val body = col(); body.setPadding(dp(16), dp(14), dp(16), dp(20))
         val top = row(); top.gravity = Gravity.CENTER_VERTICAL
         val title = text(item.name + "  ✎", 17f, Color.WHITE, true)
