@@ -861,7 +861,7 @@ class MainActivity : Activity(), LifecycleOwner {
         camThumbBox?.let { tb ->
             tb.scaleX = 0.3f; tb.scaleY = 0.3f; tb.alpha = 0.4f
             val anim2 = tb.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
-            anim2.interpolator = android.view.animation.OvershootInterpolator(1.8f)
+            anim2.setInterpolator(android.view.animation.OvershootInterpolator(1.8f))
             anim2.start()
         }
     }
