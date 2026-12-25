@@ -852,13 +852,17 @@ class MainActivity : Activity(), LifecycleOwner {
         }
         // CamScanner-style capture feedback: white shutter-flash + thumbnail pop-in
         camFlashView?.let { fv ->
-            fv.alpha = 0.85f; fv.visibility = View.VISIBLE
-            fv.animate().alpha(0f).setDuration(180).withEndAction { fv.visibility = View.GONE }.start()
+            fv.alpha = 0.85f
+            fv.visibility = View.VISIBLE
+            val anim = fv.animate().alpha(0f).setDuration(180)
+            anim.withEndAction(Runnable { fv.visibility = View.GONE })
+            anim.start()
         }
         camThumbBox?.let { tb ->
             tb.scaleX = 0.3f; tb.scaleY = 0.3f; tb.alpha = 0.4f
-            tb.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.8f)).start()
+            val anim2 = tb.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+            anim2.interpolator = android.view.animation.OvershootInterpolator(1.8f)
+            anim2.start()
         }
     }
 
