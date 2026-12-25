@@ -138,6 +138,7 @@ class MainActivity : Activity(), LifecycleOwner {
     // (Share-sheet confirm-er por), jate duibar save na hoy.
     private val publiclySaved = mutableSetOf<String>()
     @Volatile private var lastAnalyzeAt = 0L
+    private var camFlashView: View? = null
     private var camThumbBox: FrameLayout? = null
     private var camThumbImg: ImageView? = null
     private var camCountBadge: TextView? = null
@@ -815,6 +816,14 @@ class MainActivity : Activity(), LifecycleOwner {
             camThumbBox = thumbBox; camThumbImg = t; camCountBadge = countBadge
             root.addView(thumbBox, tlp)
         }
+
+        // Shutter-flash overlay (capture feedback, CamScanner-style)
+        val flash = View(this)
+        flash.setBackgroundColor(Color.WHITE)
+        flash.visibility = View.GONE
+        root.addView(flash, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        camFlashView = flash
 
         previewView.setOnTouchListener { v, e ->
             if (e.action == android.view.MotionEvent.ACTION_UP) {
