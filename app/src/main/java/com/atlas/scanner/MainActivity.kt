@@ -817,13 +817,14 @@ class MainActivity : Activity(), LifecycleOwner {
             root.addView(thumbBox, tlp)
         }
 
-        // Shutter-flash overlay (capture feedback, CamScanner-style)
-        val flash = View(this)
-        flash.setBackgroundColor(Color.WHITE)
-        flash.visibility = View.GONE
-        root.addView(flash, FrameLayout.LayoutParams(
+        // Shutter-flash overlay (capture feedback, CamScanner-style) — named
+        // flashOverlay to avoid clashing with the existing 'flash' torch-toggle icon var.
+        val flashOverlay = View(this)
+        flashOverlay.setBackgroundColor(Color.WHITE)
+        flashOverlay.visibility = View.GONE
+        root.addView(flashOverlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        camFlashView = flash
+        camFlashView = flashOverlay
 
         previewView.setOnTouchListener { v, e ->
             if (e.action == android.view.MotionEvent.ACTION_UP) {
@@ -851,6 +852,20 @@ class MainActivity : Activity(), LifecycleOwner {
         camCountBadge?.text = "${cameraPages.size}"
         cameraPages.lastOrNull()?.let { f ->
             decodeSampled(f, 200)?.let { camThumbImg?.setImageBitmap(it) }
+        }
+        // CamScanner-style capture feedback: white shutter-flash + thumbnail pop-in
+        camFlashView?.let { fv ->
+            fv.alpha = 0.85f
+            fv.visibility = View.VISIBLE
+            val anim = fv.animate().alpha(0f).setDuration(180)
+            anim.withEndAction(Runnable { fv.visibility = View.GONE })
+            anim.start()
+        }
+        camThumbBox?.let { tb ->
+            tb.scaleX = 0.3f; tb.scaleY = 0.3f; tb.alpha = 0.4f
+            val anim2 = tb.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+            anim2.setInterpolator(android.view.animation.OvershootInterpolator(1.8f))
+            anim2.start()
         }
     }
 
